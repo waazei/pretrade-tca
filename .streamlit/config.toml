@@ -1,0 +1,26 @@
+# Giao diện sáng, font Montserrat (Google Fonts) — đọc khi chạy `streamlit run` từ thư mục gốc dự án
+[theme]
+base = "light"
+primaryColor = "#0A3D7A"
+backgroundColor = "#F3F5F8"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F1E33"
+font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
+headingFont = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
+baseFontSize = 14
+baseRadius = "6px"
+borderColor = "#E3E8EF"
+dataframeBorderColor = "#E3E8EF"
+dataframeHeaderBackgroundColor = "#F3F5F8"
+showWidgetBorder = true
+greenColor = "#0E9F6E"
+redColor = "#D92D3A"
+yellowColor = "#E8A317"
+blueColor = "#0A3D7A"
+chartCategoricalColors = ["#0A3D7A", "#E8A317", "#0E9F6E", "#D92D3A", "#6B7A90"]
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

@@ -1,0 +1,635 @@
+{
+  "created_at": "2026-11-17T11:12:13",
+  "tokens": [
+    "VN100",
+    "HNX30",
+    "VHC",
+    "ANV",
+    "PVI"
+  ],
+  "symbols": [
+    "POW",
+    "BID",
+    "CTS",
+    "BVH",
+    "VGC",
+    "NAB",
+    "HDG",
+    "GVR",
+    "VIX",
+    "HCM",
+    "KOS",
+    "BAF",
+    "TCB",
+    "VHC",
+    "VPI",
+    "HSG",
+    "VIC",
+    "SAB",
+    "NKG",
+    "SHB",
+    "VCI",
+    "SIP",
+    "SSB",
+    "VNM",
+    "PDR",
+    "GEE",
+    "FPT",
+    "FTS",
+    "VRE",
+    "CII",
+    "KDH",
+    "GEX",
+    "REE",
+    "SJS",
+    "TCH",
+    "MCH",
+    "CTG",
+    "PNJ",
+    "VPL",
+    "DCM",
+    "HDB",
+    "EVF",
+    "BSI",
+    "DXG",
+    "VCG",
+    "ACB",
+    "BSR",
+    "PAN",
+    "BCM",
+    "GMD",
+    "OCB",
+    "DIG",
+    "NVL",
+    "PLX",
+    "VJC",
+    "BMP",
+    "DPM",
+    "HHV",
+    "VTP",
+    "DSE",
+    "CTD",
+    "STB",
+    "MSB",
+    "MSN",
+    "GAS",
+    "SBT",
+    "KBC",
+    "LPB",
+    "VCK",
+    "TAL",
+    "CMG",
+    "PVT",
+    "HPG",
+    "VND",
+    "CTR",
+    "VSC",
+    "DGW",
+    "NLG",
+    "PVD",
+    "VIB",
+    "DBC",
+    "BWE",
+    "VPX",
+    "EIB",
+    "ANV",
+    "TPB",
+    "KDC",
+    "TCX",
+    "MBB",
+    "FRT",
+    "VPB",
+    "SSI",
+    "HAG",
+    "MWG",
+    "VHM",
+    "PHR",
+    "VCB",
+    "VCS",
+    "NTP",
+    "DTD",
+    "CEO",
+    "NBC",
+    "TVD",
+    "HUT",
+    "VFS",
+    "LAS",
+    "MBS",
+    "PVC",
+    "TIG",
+    "DXP",
+    "LHC",
+    "VGP",
+    "NDN",
+    "SHS",
+    "CAP",
+    "IDC",
+    "SLS",
+    "PVB",
+    "PLC",
+    "PSD",
+    "TNG",
+    "BVS",
+    "PVS",
+    "PVI"
+  ],
+  "dropped": [],
+  "info": {
+    "POW": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "BID": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "CTS": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "BVH": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VGC": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "NAB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "HDG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "GVR": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VIX": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "HCM": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "KOS": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "BAF": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "TCB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VHC": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VPI": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "HSG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VIC": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "SAB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "NKG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "SHB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VCI": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "SIP": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "SSB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VNM": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "PDR": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "GEE": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "FPT": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "FTS": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VRE": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "CII": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "KDH": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "GEX": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "REE": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "SJS": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "TCH": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "MCH": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "CTG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "PNJ": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VPL": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "DCM": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "HDB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "EVF": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "BSI": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "DXG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VCG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "ACB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "BSR": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "PAN": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "BCM": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "GMD": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "OCB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "DIG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "NVL": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "PLX": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VJC": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "BMP": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "DPM": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "HHV": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VTP": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "DSE": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "CTD": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "STB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "MSB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "MSN": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "GAS": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "SBT": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "KBC": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "LPB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VCK": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "TAL": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "CMG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "PVT": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "HPG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VND": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "CTR": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VSC": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "DGW": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "NLG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "PVD": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VIB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "DBC": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "BWE": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VPX": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "EIB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "ANV": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "TPB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "KDC": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "TCX": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "MBB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "FRT": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VPB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "SSI": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "HAG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "MWG": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VHM": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "PHR": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VCB": {
+      "board": "HOSE",
+      "source": "VN100"
+    },
+    "VCS": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "NTP": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "DTD": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "CEO": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "NBC": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "TVD": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "HUT": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "VFS": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "LAS": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "MBS": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "PVC": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "TIG": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "DXP": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "LHC": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "VGP": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "NDN": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "SHS": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "CAP": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "IDC": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "SLS": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "PVB": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "PLC": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "PSD": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "TNG": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "BVS": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "PVS": {
+      "board": "HNX",
+      "source": "HNX30"
+    },
+    "PVI": {
+      "board": "HNX",
+      "source": "thủ công"
+    }
+  }
+}

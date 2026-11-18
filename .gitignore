@@ -1,0 +1,22 @@
+# Bí mật — không bao giờ commit
+.env
+
+# Dữ liệu thu thập (lớn, cá nhân); mẫu nhỏ nằm ở data_sample/
+storage/
+*.db
+*.db-wal
+*.db-shm
+
+# Nhật ký chạy hằng ngày
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# IDE / hệ điều hành
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,7 @@
+ssi-sdk>=3.3        # SDK chính thức SSI FastConnect v3
+pandas>=2.1
+numpy>=1.26
+python-dotenv>=1.0
+streamlit>=1.49
+plotly>=5.18
+pytest>=7.4
