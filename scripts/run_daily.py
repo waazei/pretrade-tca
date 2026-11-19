@@ -1,4 +1,4 @@
-"""Tác vụ hằng ngày (Task Scheduler gọi lúc 08:50, thứ 2–6 — xem scripts/schedule_windows.ps1):
+"""Tác vụ hằng ngày (Task Scheduler gọi lúc 08:40, thứ 2–6 — xem scripts/schedule_windows.ps1):
 
 1. Đăng nhập có OTP (ưu tiên dùng lại phiên đã lưu → thường KHÔNG cần OTP lại)
 2. Thu sổ lệnh + khớp lệnh realtime tới --until (mặc định 15:05)
@@ -18,7 +18,7 @@ import _bootstrap  # noqa: F401
 from _bootstrap import ROOT
 
 from analytics.spread_model import load_boards, update_spread_daily
-from data.collector import Collector
+from data.collector import Collector, run_supervised
 from data.historical import fetch_history
 from data.storage import Storage
 from ssi_api.client import keep_fresh, login, market_data, resolve_universe, token_summary
@@ -60,7 +60,7 @@ def main() -> None:
             auth = login(s, with_otp=True, token_path=TOKEN_PATH, otp_wait_minutes=args.otp_wait)
             symbols = resolve_universe(market_data(auth), s.symbol_tokens, s.universe_path)
             log.info("Thu realtime %d mã tới %s", len(symbols), args.until)
-            Collector(storage).run(auth, symbols, after_close, token_path=TOKEN_PATH)
+            run_supervised(Collector(storage), auth, symbols, after_close, token_path=TOKEN_PATH)
         except Exception as exc:  # noqa: BLE001 — OTP không được duyệt, mất mạng…
             log.error("Không thu được realtime hôm nay: %s", exc)
             storage.log_event("realtime_skipped", str(exc))

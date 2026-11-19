@@ -1,23 +1,28 @@
-# Giao diện sáng, font Montserrat (Google Fonts) — đọc khi chạy `streamlit run` từ thư mục gốc dự án
+# Giao diện TCA-VN: nền sáng cố định, bảng màu lấy từ quy ước bảng điện chứng khoán Việt Nam
+# (xanh lá = rẻ, vàng = trung bình, đỏ = đắt; xanh lơ đậm là màu thao tác).
+# Chữ: Space Grotesk (số, tiêu đề) + Be Vietnam Pro (nội dung) — cả hai có đủ dấu tiếng Việt.
+
 [theme]
 base = "light"
-primaryColor = "#0A3D7A"
-backgroundColor = "#F3F5F8"
+primaryColor = "#1E5BB8"
+backgroundColor = "#F2F4F6"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#0F1E33"
-font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
-headingFont = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap"
-baseFontSize = 14
-baseRadius = "6px"
-borderColor = "#E3E8EF"
-dataframeBorderColor = "#E3E8EF"
-dataframeHeaderBackgroundColor = "#F3F5F8"
-showWidgetBorder = true
+textColor = "#10191E"
+borderColor = "#DDE3E6"
+dataframeBorderColor = "#DDE3E6"
+dataframeHeaderBackgroundColor = "#F4F6F7"
 greenColor = "#0E9F6E"
-redColor = "#D92D3A"
-yellowColor = "#E8A317"
-blueColor = "#0A3D7A"
-chartCategoricalColors = ["#0A3D7A", "#E8A317", "#0E9F6E", "#D92D3A", "#6B7A90"]
+yellowColor = "#B7860B"
+redColor = "#D93B4B"
+blueColor = "#1E5BB8"
+violetColor = "#8E44D9"
+chartCategoricalColors = ["#1E5BB8", "#B57F12", "#0F9A63", "#D43F55", "#5C6A72"]
+font = "Be Vietnam Pro:https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&display=swap"
+headingFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"
+codeFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"
+baseFontSize = 14
+baseRadius = "4px"
+showWidgetBorder = true
 
 [client]
 toolbarMode = "minimal"

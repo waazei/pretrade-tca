@@ -199,3 +199,15 @@ def test_token_without_otp_not_used_for_streaming(tmp_path, fake_sdk_token):
     assert not _restore_token(FakeAuth(), path, need_otp=True)
     assert _restore_token(FakeAuth(), path, need_otp=False)
     assert not _restore_token(FakeAuth(), tmp_path / "none.json", need_otp=False)
+
+
+def test_refresh_if_stale_skips_when_current(tmp_path):
+    """Giao diện không tính lại spread khi bảng spread_daily đã có ngày mới nhất."""
+    from analytics.spread_model import refresh_spread_daily_if_stale, update_spread_daily
+    st = Storage(tmp_path / "t.db")
+    _seed(st)                                                    # spread_daily có tới 17/11
+    assert refresh_spread_daily_if_stale(st, ["AAA"], {}) == 0   # chưa có sổ lệnh mới hơn → bỏ qua
+    st.insert_quotes([{"symbol": "AAA", "ts": "2026-11-18T10:00:00+07:00", "trading_date": "2026-11-18",
+                       "bid_px1": 10000, "ask_px1": 10050, "msg_hash": "q1", "received_at": "x"}])
+    assert refresh_spread_daily_if_stale(st, ["AAA"], {}) > 0    # có phiên 18/11 chưa tính → tính bù
+    assert refresh_spread_daily_if_stale(st, ["AAA"], {}) == 0   # đã mới → bỏ qua

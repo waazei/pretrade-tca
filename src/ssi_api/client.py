@@ -16,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import threading
 import time
 from datetime import date, datetime
 from enum import Enum
@@ -272,8 +273,11 @@ def resolve_universe(md, tokens: list[str], cache_path: Path, refresh: bool = Fa
 # ---------------------------------------------------------------- Streaming
 def run_stream(auth, symbols: list[str], handler: MessageHandler,
                until: Callable[[], bool], on_event: Callable[[str, str], None] | None = None,
-               token_path: Path | None = None) -> None:
-    """Đăng ký trade + quote cho `symbols`, gọi handler(kind, dict) cho mỗi tin, dừng khi until()."""
+               token_path: Path | None = None, stop: threading.Event | None = None) -> None:
+    """Đăng ký trade + quote cho `symbols`, gọi handler(kind, dict) cho mỗi tin.
+
+    Dừng khi until() đúng hoặc khi `stop` được bật (bên giám sát yêu cầu dừng).
+    """
     sdk = _sdk()
     stream = sdk.Stream(auth)
     svc = stream.streaming
@@ -320,9 +324,9 @@ def run_stream(auth, symbols: list[str], handler: MessageHandler,
     log.info("Đã đăng ký trade + quote cho %d mã.", len(symbols))
     last_access = getattr(auth.token, "access_token", None)
     try:
-        while not until():
-            svc.wait(timeout_ms=5_000)
-            time.sleep(0.5)
+        halt = stop if stop is not None else threading.Event()
+        # Chỉ ngủ bằng Event.wait (không gọi svc.wait/join luồng của SDK): vòng lặp luôn quay lại kiểm tra giờ dừng.
+        while not until() and not halt.wait(2.0):
             # SDK tự gia hạn token khi streaming; lưu lại ngay để token.json luôn giữ refresh token MỚI NHẤT.
             # (SSI thu hồi cả phiên nếu một refresh token cũ bị dùng lại.)
             cur = getattr(auth.token, "access_token", None)

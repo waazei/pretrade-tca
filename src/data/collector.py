@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 import threading
 import time
+import traceback
 from typing import Callable
 
 from ssi_api.client import run_stream
@@ -27,7 +29,10 @@ class Collector:
         self.flush_every = flush_every
         self._buf: dict[str, list[dict]] = {"quote": [], "trade": []}
         self._lock = threading.Lock()
-        self._stop = threading.Event()
+        self._stop = threading.Event()      # dừng luồng ghi DB
+        self._halt = threading.Event()      # yêu cầu vòng streaming dừng
+        self._final_lock = threading.Lock()
+        self._finalized = False
         self.received = 0
         self.dropped = 0
         self.late = 0
@@ -83,21 +88,74 @@ class Collector:
                 self.storage.log_event("heartbeat", msg)
 
     # ------------------------------------------------------------ chạy
+    def request_stop(self) -> None:
+        """Yêu cầu vòng streaming dừng (gọi từ luồng khác)."""
+        self._halt.set()
+
+    def finalize(self) -> None:
+        """Dừng luồng ghi, ghi nốt bộ đệm, ghi sự kiện stop. Gọi nhiều lần/từ nhiều luồng vẫn an toàn."""
+        with self._final_lock:
+            if self._finalized:
+                return
+            self._finalized = True
+            self._stop.set()
+            try:
+                self.flush()
+            except Exception as exc:  # noqa: BLE001
+                log.exception("Ghi DB lỗi khi dừng: %s", exc)
+                self.storage.log_event("db_error", str(exc))
+            summary = f"received={self.received} written={self.written} dropped={self.dropped} late={self.late}"
+            self.storage.log_event("stop", summary)
+            log.info("Đã dừng. %s", summary)
+
     def run(self, auth, symbols: list[str], until: Callable[[], bool], token_path=None) -> None:
         self.storage.log_event("start", f"symbols={symbols}")
-        flusher = threading.Thread(target=self._flush_loop, daemon=True)
+        flusher = threading.Thread(target=self._flush_loop, daemon=True, name="collector-flush")
         flusher.start()
         try:
             run_stream(auth, symbols, self.handle, until,
-                       on_event=lambda ev, detail: self.storage.log_event(ev, detail), token_path=token_path)
+                       on_event=lambda ev, detail: self.storage.log_event(ev, detail), token_path=token_path,
+                       stop=self._halt)
         except KeyboardInterrupt:
             log.info("Dừng theo yêu cầu người dùng.")
         except Exception as exc:  # noqa: BLE001
             log.exception("Streaming lỗi: %s", exc)
             self.storage.log_event("stream_error", str(exc))
         finally:
-            self._stop.set()
-            self.flush()
-            summary = f"received={self.received} written={self.written} dropped={self.dropped} late={self.late}"
-            self.storage.log_event("stop", summary)
-            log.info("Đã dừng. %s", summary)
+            self.finalize()
+
+
+def thread_stacks() -> str:
+    """Stack hiện tại của mọi luồng (để chẩn đoán khi một luồng bị treo)."""
+    names = {t.ident: t.name for t in threading.enumerate()}
+    parts = []
+    for ident, frame in sys._current_frames().items():  # noqa: SLF001
+        parts.append(f"--- luồng {names.get(ident, ident)}\n" + "".join(traceback.format_stack(frame)))
+    return "\n".join(parts)
+
+
+def run_supervised(collector: Collector, auth, symbols: list[str], until: Callable[[], bool],
+                   token_path=None, poll_s: float = 30.0, grace_s: float = 90.0) -> bool:
+    """Chạy collector.run trong luồng riêng; luồng gọi tự canh giờ dừng.
+
+    Khi until() đúng: yêu cầu dừng, chờ tối đa grace_s giây. Nếu luồng thu vẫn treo thì ghi stack
+    vào log, tự ghi nốt dữ liệu đệm và trả về — bước sau đóng cửa không bao giờ bị chặn.
+    Trả về True nếu bộ thu dừng gọn.
+    """
+    worker = threading.Thread(target=collector.run, args=(auth, symbols, until),
+                              kwargs={"token_path": token_path}, daemon=True, name="collector")
+    worker.start()
+    try:
+        while worker.is_alive() and not until():
+            worker.join(timeout=poll_s)
+    except KeyboardInterrupt:
+        log.info("Dừng theo yêu cầu người dùng.")
+    collector.request_stop()
+    worker.join(timeout=grace_s)
+    if not worker.is_alive():
+        return True
+    log.error("Bộ thu không dừng sau %.0fs — bỏ qua luồng treo, chuyển sang bước sau đóng cửa.\n%s",
+              grace_s, thread_stacks())
+    collector.storage.log_event("stop_timeout", f"grace_s={grace_s}")
+    collector.finalize()
+    return False

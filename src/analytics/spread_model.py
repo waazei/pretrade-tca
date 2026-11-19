@@ -51,14 +51,19 @@ def quote_spread_by_day(quotes: pd.DataFrame) -> pd.DataFrame:
 
 
 def update_spread_daily(storage: Storage, symbols: list[str], boards: dict[str, str],
-                        only_date: str | None = None) -> int:
-    """Tính lại spread 'quote' (các ngày có sổ lệnh) và 'est' (các ngày có nến) rồi lưu."""
+                        only_date: str | None = None, since: str | None = None) -> int:
+    """Tính lại spread 'quote' (các ngày có sổ lệnh) và 'est' (các ngày có nến) rồi lưu.
+
+    only_date: chỉ ngày đó; since: các ngày từ ngày đó trở đi (sổ lệnh). Spread ước lượng luôn tính lại (rẻ).
+    """
     out: list[dict] = []
     have = storage.quote_dates()
     for sym in symbols:
         dates = have.loc[have["symbol"] == sym, "trading_date"].tolist()
         if only_date:
             dates = [d for d in dates if d == only_date]
+        if since:
+            dates = [d for d in dates if str(d) >= since]
         for d in dates:
             for _, r in quote_spread_by_day(storage.load_quotes(sym, d, d)).iterrows():
                 out.append({"symbol": sym, "trading_date": r["trading_date"], "source": "quote",
@@ -69,6 +74,23 @@ def update_spread_daily(storage: Storage, symbols: list[str], boards: dict[str, 
                         "spread_bps": r["est_bps"], "n_obs": int(r["n_bars"]), "tick_bps": r["tick_bps"],
                         "ar_bps": r["ar_bps"], "cs_bps": r["cs_bps"]})
     return storage.upsert_spread_daily(out)
+
+
+def refresh_spread_daily_if_stale(storage: Storage, symbols: list[str], boards: dict[str, str]) -> int:
+    """Dùng cho giao diện: chỉ tính khi sổ lệnh/nến có ngày mới hơn bảng spread_daily (run_daily đã tính sau mỗi phiên).
+
+    Trả về số dòng đã ghi (0 = dữ liệu đã mới, không tính gì).
+    """
+    q = storage._read("SELECT MAX(trading_date) AS d FROM quotes")["d"].iloc[0]
+    b = storage._read("SELECT MAX(trading_date) AS d FROM bars_1m")["d"].iloc[0]
+    sd = storage._read("SELECT source, MAX(trading_date) AS d FROM spread_daily GROUP BY source")
+    have = dict(zip(sd["source"], sd["d"])) if not sd.empty else {}
+    quote_ok = q is None or (have.get("quote") is not None and str(have["quote"]) >= str(q))
+    est_ok = b is None or (have.get("est") is not None and str(have["est"]) >= str(b))
+    if quote_ok and est_ok:
+        return 0
+    since = None if have.get("quote") is None else str(have["quote"])
+    return update_spread_daily(storage, symbols, boards, since=since)
 
 
 # ------------------------------------------------------------------ kiểm chứng & hiệu chỉnh
@@ -103,7 +125,8 @@ def accuracy_table(pairs: pd.DataFrame) -> pd.DataFrame:
             continue
         err = p[col] - p["real_bps"]
         by_sym = p.groupby("symbol")[["real_bps", col]].median()
-        rank = by_sym["real_bps"].corr(by_sym[col], method="spearman") if len(by_sym) >= 3 else np.nan
+        # Spearman = Pearson trên thứ hạng (tự tính để không phụ thuộc scipy)
+        rank = (by_sym["real_bps"].rank().corr(by_sym[col].rank()) if len(by_sym) >= 3 else np.nan)
         rows.append({"cách ước lượng": name, "n (mã×ngày)": len(p), "MAE bps": err.abs().mean(),
                      "lệch TB bps": err.mean(), "sai số tương đối median %": (err.abs() / p["real_bps"]).median() * 100,
                      "tương quan thứ hạng (Spearman, theo mã)": rank})
