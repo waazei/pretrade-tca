@@ -20,3 +20,6 @@ __pycache__/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Bộ dữ liệu đóng gói để đăng lên GitHub Releases (không commit)
+dist/
