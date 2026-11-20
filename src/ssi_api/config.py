@@ -16,7 +16,7 @@ UNIVERSE_PATH = PROJECT_ROOT / "data_sample" / "universe.json"  # rổ mã đã 
 TOKEN_PATH = PROJECT_ROOT / "storage" / "token.json"           # phiên đăng nhập đã lưu (KHÔNG đưa lên git)
 SPREAD_CAL_PATH = PROJECT_ROOT / "storage" / "spread_calibration.json"
 LOG_DIR = PROJECT_ROOT / "logs"
-DEFAULT_SYMBOLS = "VN30,DGC,PNJ,GMD,VCI,HAH,DBC,CEO,DXG,KBC,VHC,ANV,FRT,HSG,NKG,PVS,SHS,IDC,MBS,PVI"
+DEFAULT_SYMBOLS = "VN100,HNX30,VHC,ANV,PVI"
 REST_RATE_LIMIT = 4  # yêu cầu/giây — thấp hơn ngưỡng 5 req/s của đề
 
 
