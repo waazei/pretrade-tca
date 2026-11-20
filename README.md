@@ -7,10 +7,10 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.49%2B-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io)
 [![SSI FastConnect](https://img.shields.io/badge/D%E1%BB%AF%20li%E1%BB%87u-SSI%20FastConnect%20v3-1E5BB8)](https://developers.ssi.com.vn)
-[![Tests](https://img.shields.io/badge/tests-81%20passed-0E9F6E)](#kiểm-thử)
+[![Tests](https://img.shields.io/badge/tests-84%20passed-0E9F6E)](#kiểm-thử)
 [![Platform](https://img.shields.io/badge/n%E1%BB%81n%20t%E1%BA%A3ng-Windows%20%7C%20macOS-5E6B75)](#cài-đặt)
 
-[Giới thiệu](#giới-thiệu) ·
+[Bắt đầu nhanh](#bắt-đầu-nhanh) ·
 [Cài đặt](#cài-đặt) ·
 [Sử dụng](#sử-dụng) ·
 [Phương pháp](#phương-pháp) ·
@@ -29,12 +29,11 @@
 
 - [Giới thiệu](#giới-thiệu)
 - [Tính năng](#tính-năng)
-- [Kiến trúc](#kiến-trúc)
+- [Bắt đầu nhanh](#bắt-đầu-nhanh)
 - [Cài đặt](#cài-đặt)
-- [Cấu hình SSI FastConnect](#cấu-hình-ssi-fastconnect)
 - [Sử dụng](#sử-dụng)
-- [Chạy tự động hằng ngày](#chạy-tự-động-hằng-ngày)
-- [Dữ liệu và lưu trữ](#dữ-liệu-và-lưu-trữ)
+- [Dữ liệu](#dữ-liệu)
+- [Kiến trúc](#kiến-trúc)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
 - [Phương pháp](#phương-pháp)
 - [Kiểm thử](#kiểm-thử)
@@ -48,7 +47,7 @@ Khi một nhà đầu tư mua hoặc bán khối lượng lớn, chính lệnh c
 
 > *Mua 20 tỷ đồng mã X thì tốn khoảng bao nhiêu điểm cơ bản (bps), và nên rải lệnh trong phiên như thế nào?*
 
-TCA-VN (Transaction Cost Analysis) trả lời câu hỏi đó bằng dữ liệu sổ lệnh và khớp lệnh tự thu từ SSI FastConnect, kết hợp với các mô hình chi phí thực thi phổ biến trong tài liệu vi cấu trúc thị trường.
+TCA-VN (Transaction Cost Analysis) trả lời câu hỏi đó bằng dữ liệu sổ lệnh và khớp lệnh thu từ SSI FastConnect, kết hợp với các mô hình chi phí thực thi phổ biến trong tài liệu vi cấu trúc thị trường.
 
 **Người dùng mục tiêu:** nhà đầu tư cá nhân vốn lớn, môi giới cần tư vấn cách vào/ra lệnh, bộ phận quản trị rủi ro của quỹ nhỏ.
 
@@ -66,28 +65,24 @@ TCA-VN (Transaction Cost Analysis) trả lời câu hỏi đó bằng dữ liệ
 | **Ăn sổ lệnh (walk-the-book)** | Giá khớp bình quân và tỷ lệ khớp được nếu đặt toàn bộ lệnh ngay, dựa trên độ sâu đang hiển thị. |
 | **Lịch chia lệnh** | Lịch VWAP theo hồ sơ khối lượng 15 phút, lịch POV theo trần tỷ lệ tham gia, kèm tỷ lệ tham gia cần thiết để xong trong khung giờ đã chọn. |
 | **Thanh khoản trong ngày** | Bản đồ nhiệt spread theo khung 15 phút qua từng phiên. |
-| **So sánh rổ mã** | Xếp hạng chi phí giao dịch cùng một giá trị cho toàn bộ mã trong rổ. |
+| **So sánh rổ mã** | Xếp hạng chi phí giao dịch cùng một giá trị cho toàn bộ 124 mã trong rổ. |
 | **Kiểm chứng** | Sai số spread ước lượng so với spread thật, mô phỏng rải lệnh so với dồn lệnh (đối chiếu VWAP ngày và VWAP chính thức của SSI), hiệu chuẩn hệ số tác động *k* theo walk-forward. |
 
-## Kiến trúc
+## Bắt đầu nhanh
 
-```mermaid
-flowchart LR
-    subgraph SSI["SSI FastConnect v3"]
-        REST["REST<br/>nến 1 phút, nến ngày, VWAP"]
-        WS["WebSocket<br/>sổ lệnh + khớp lệnh"]
-    end
-    REST --> H["data.historical"]
-    WS --> C["data.collector"]
-    H --> CL["data.cleaning<br/>chuẩn hóa, khử trùng"]
-    C --> CL
-    CL --> DB[("SQLite<br/>storage/market.db")]
-    DB --> F["finance<br/>spread, impact, lịch chia lệnh"]
-    F --> A["analytics<br/>hiệu chuẩn, kiểm chứng, xếp hạng"]
-    A --> UI["Streamlit<br/>giao diện người dùng"]
+Nếu máy đã có Python 3.11+ và Git, chừng này lệnh là đủ để mở sản phẩm với dữ liệu thật:
+
+```bash
+git clone https://github.com/waazei/pretrade-tca.git
+cd pretrade-tca
+python -m venv .venv                 # macOS: python3 -m venv .venv
+.\.venv\Scripts\Activate.ps1         # macOS: source .venv/bin/activate
+pip install -r requirements.txt
+python scripts/load_snapshot.py
+streamlit run src/app/streamlit_app.py
 ```
 
-Lớp `finance` chỉ gồm các hàm thuần, không đọc ghi dữ liệu, nên có thể kiểm thử độc lập. Chi tiết từng thành phần nằm ở [`docs/architecture.md`](docs/architecture.md).
+Không cần tài khoản chứng khoán hay API key vì toàn bộ dữ liệu đã được đóng gói sẵn. Với máy mới hoàn toàn, làm theo phần [Cài đặt](#cài-đặt) bên dưới.
 
 ## Cài đặt
 
@@ -98,9 +93,8 @@ Lớp `finance` chỉ gồm các hàm thuần, không đọc ghi dữ liệu, n�
 | Hệ điều hành | Windows 10/11 hoặc macOS 12 trở lên | Linux cũng chạy được với các lệnh giống macOS |
 | Python | 3.11 trở lên | Đã kiểm thử trên 3.11, 3.13 và 3.14 |
 | Git | bản bất kỳ | Dùng để tải mã nguồn |
-| Tài khoản SSI | có đăng ký FastConnect API | Chỉ cần khi thu dữ liệu, xem [Cấu hình SSI FastConnect](#cấu-hình-ssi-fastconnect) |
-
-Các bước dưới đây giả định máy hoàn toàn mới. Nếu máy đã có Python 3.11+ và Git, bạn có thể bắt đầu từ bước 2.
+| Dung lượng trống | khoảng 3 GB | Cho bộ dữ liệu sau khi giải nén và thư viện Python |
+| Mạng | cần khi cài | Để tải thư viện và bộ dữ liệu; sau đó chạy offline được |
 
 ### Windows
 
@@ -140,7 +134,7 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Sau khi kích hoạt, đầu dòng lệnh sẽ có tiền tố `(.venv)`. Mỗi lần mở terminal mới để làm việc với dự án, bạn cần chạy lại `.\.venv\Scripts\Activate.ps1`.
+Sau khi kích hoạt, đầu dòng lệnh sẽ có tiền tố `(.venv)`. Mỗi lần mở PowerShell mới để làm việc với dự án, bạn cần vào lại thư mục dự án và chạy `.\.venv\Scripts\Activate.ps1`.
 
 > [!TIP]
 > Nếu PowerShell báo *"running scripts is disabled on this system"*, chạy lệnh sau một lần rồi kích hoạt lại:
@@ -148,13 +142,17 @@ Sau khi kích hoạt, đầu dòng lệnh sẽ có tiền tố `(.venv)`. Mỗi 
 > Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 > ```
 
-**4. Kiểm tra cài đặt**
+**4. Tải bộ dữ liệu**
 
 ```powershell
-pytest -q
+python scripts\load_snapshot.py
 ```
 
-Kết quả mong đợi: `81 passed`. Bộ kiểm thử không cần mạng và không cần tài khoản SSI.
+**5. Mở sản phẩm**
+
+```powershell
+streamlit run src\app\streamlit_app.py
+```
 
 ### macOS
 
@@ -162,7 +160,7 @@ Mở **Terminal** (Cmd + Space, gõ `Terminal`, Enter).
 
 **1. Cài Python và Git**
 
-Cách nhanh nhất là dùng [Homebrew](https://brew.sh). Nếu máy chưa có Homebrew, cài theo hướng dẫn một dòng lệnh trên trang chủ của họ, sau đó:
+Cách nhanh nhất là dùng [Homebrew](https://brew.sh). Nếu máy chưa có Homebrew, cài theo lệnh một dòng trên trang chủ của họ, sau đó:
 
 ```bash
 brew install python@3.13 git
@@ -171,7 +169,7 @@ git --version
 ```
 
 > [!NOTE]
-> Không muốn dùng Homebrew thì tải bộ cài Python cho macOS tại [python.org/downloads](https://www.python.org/downloads/). Git sẽ được cài kèm Command Line Tools khi bạn chạy `xcode-select --install`.
+> Không muốn dùng Homebrew thì tải bộ cài Python cho macOS tại [python.org/downloads](https://www.python.org/downloads/). Git được cài kèm Command Line Tools khi bạn chạy `xcode-select --install`.
 
 **2. Tải mã nguồn**
 
@@ -180,9 +178,6 @@ cd ~
 git clone https://github.com/waazei/pretrade-tca.git
 cd pretrade-tca
 ```
-
-> [!WARNING]
-> Nên để dự án ngay trong thư mục người dùng (`~/pretrade-tca`) thay vì Desktop, Documents hay Downloads. macOS giới hạn quyền truy cập các thư mục đó, khiến lịch chạy tự động bằng `cron` không đọc được dự án.
 
 **3. Tạo môi trường ảo và cài thư viện**
 
@@ -193,149 +188,72 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Mỗi lần mở Terminal mới, chạy lại `source .venv/bin/activate` trong thư mục dự án.
+Mỗi lần mở Terminal mới, vào lại thư mục dự án và chạy `source .venv/bin/activate`.
 
-**4. Kiểm tra cài đặt**
-
-```bash
-pytest -q
-```
-
-Kết quả mong đợi: `81 passed`.
-
-## Cấu hình SSI FastConnect
-
-Dữ liệu thị trường lấy từ **SSI FastConnect API v3** thông qua SDK chính thức [`ssi-sdk`](https://pypi.org/project/ssi-sdk/). Bạn cần một tài khoản chứng khoán SSI đã đăng ký dịch vụ FastConnect.
-
-**1. Tạo API key**
-
-Đăng nhập [developers.ssi.com.vn](https://developers.ssi.com.vn), vào mục **Quản lý API Key** và tạo một cặp **API Key** và **API Secret**. Dự án chỉ đọc dữ liệu thị trường nên **không cần Private Key** (khóa này chỉ dùng để đặt lệnh).
-
-**2. Tạo file `.env`**
-
-| Windows | macOS |
-|---|---|
-| `Copy-Item .env.example .env`<br>`notepad .env` | `cp .env.example .env`<br>`open -e .env` |
-
-Điền hai giá trị vừa tạo:
-
-```ini
-SSI_API_KEY=khoa_cua_ban
-SSI_API_SECRET=bi_mat_cua_ban
-SYMBOLS=VN100,HNX30,VHC,ANV,PVI
-```
-
-`SYMBOLS` nhận mã lẻ và tên rổ chỉ số (`VN30`, `VN100`, `HNX30`…), phân cách bằng dấu phẩy. Rổ mặc định gồm 124 mã (97 mã HOSE, 27 mã HNX), trải đủ các nhóm thanh khoản cao, trung bình và thấp. Lần chạy đầu, chương trình tra thành phần rổ từ SSI, loại mã không còn giao dịch rồi **chốt** danh sách vào `data_sample/universe.json`. Các lần sau dùng lại đúng danh sách này để dữ liệu giữa các phiên nhất quán. Muốn lấy lại thành phần rổ, đổi `SYMBOLS` hoặc chạy `python scripts/fetch_history.py --refresh-universe`.
-
-> [!CAUTION]
-> `.env` và `storage/token.json` chứa thông tin đăng nhập. Cả hai đã được `.gitignore` chặn, đừng chia sẻ hay đưa chúng lên GitHub dưới bất kỳ hình thức nào.
-
-**3. Kiểm tra kết nối**
+**4. Tải bộ dữ liệu**
 
 ```bash
-python scripts/check_connection.py
+python scripts/load_snapshot.py
 ```
 
-Script đăng nhập (không cần OTP), in rổ mã đã chốt và vài nến mẫu của mã đầu tiên. Nếu thấy các dòng `Đăng nhập : OK` và `Rổ mã : 124 mã`, cấu hình đã đúng.
-
-## Sử dụng
-
-Mọi lệnh dưới đây chạy trong thư mục dự án, với môi trường ảo đã kích hoạt. Trên Windows, đường dẫn có thể viết `scripts\run_daily.py` hoặc `scripts/run_daily.py` đều được.
-
-### Quy trình đề xuất
-
-| Bước | Lệnh | Khi nào chạy |
-|---|---|---|
-| 1. Kéo dữ liệu lịch sử | `python scripts/fetch_history.py` | Một lần sau khi cấu hình xong |
-| 2. Thu dữ liệu realtime | `python scripts/run_daily.py` | Mỗi ngày giao dịch, trước 9:00 |
-| 3. Mở giao diện | `streamlit run src/app/streamlit_app.py` | Bất cứ lúc nào |
-| 4. Hiệu chuẩn và kiểm chứng | `python scripts/calibrate.py` | Khi đã thu được vài phiên |
-
-**1. Kéo dữ liệu lịch sử**
-
-```bash
-python scripts/fetch_history.py
-```
-
-Tải nến 1 phút 30 ngày gần nhất, nến ngày 120 ngày và VWAP chính thức cho toàn bộ rổ mã. Bước này chỉ dùng REST nên không cần OTP. Lần đầu với rổ 124 mã có thể mất vài chục phút. Nếu bị ngắt giữa chừng, chạy lại với `--only-missing` để chỉ tải các mã còn thiếu.
-
-**2. Thu sổ lệnh và khớp lệnh trong phiên**
-
-```bash
-python scripts/run_daily.py
-```
-
-Script làm trọn một ngày:
-
-1. Đăng nhập có OTP. Khi cửa sổ lệnh báo, mở app **SSI iBoard** trên điện thoại và **duyệt yêu cầu đăng nhập** (Smart OTP). Tài khoản dùng OTP qua SMS thì gõ mã vào cửa sổ lệnh.
-2. Nhận sổ lệnh và khớp lệnh của toàn rổ qua WebSocket, ghi vào SQLite theo lô mỗi 2 giây. Mất kết nối sẽ tự kết nối lại.
-3. Đúng 15:05, tự dừng thu, bổ sung nến lịch sử của ngày, tính spread theo ngày và xuất mẫu dữ liệu vào `data_sample/`.
-
-Nên khởi động trước 9:00 để kịp duyệt OTP trước giờ mở cửa. Chạy sau 15:05 thì script bỏ qua phần realtime và chỉ làm bước 3. Nhật ký mỗi ngày nằm ở `logs/run_daily_YYYYMMDD.log`.
-
-> [!WARNING]
-> SSI chỉ cho **một phiên đăng nhập trên mỗi API key**. Trong lúc `run_daily.py` đang thu (9:00–15:05), đừng chạy thêm `fetch_history.py`, `check_connection.py` hay một bản `run_daily.py` thứ hai, vì phiên mới có thể làm phiên đang thu bị đăng xuất.
-
-**3. Mở giao diện**
+**5. Mở sản phẩm**
 
 ```bash
 streamlit run src/app/streamlit_app.py
 ```
 
-Trình duyệt tự mở tại [http://localhost:8501](http://localhost:8501). Giao diện chỉ đọc `storage/market.db`, không đăng nhập SSI, nên có thể mở song song khi bộ thu đang chạy. Bấm `Ctrl + C` trong terminal để tắt.
+### Về bước tải bộ dữ liệu
 
-Màn hình chính gồm ba cột: **phiếu lệnh** (chọn mã, chiều mua/bán, giá trị, khung thời gian, trần POV), **chi phí dự kiến** (bps, VND, hạng quy mô, khung thực thi gợi ý) và **sổ lệnh** gần nhất. Bên dưới là các thẻ *Lịch chia lệnh*, *Thanh khoản trong ngày*, *So sánh N mã*, *Kiểm chứng* và *Phương pháp*.
+`load_snapshot.py` tải file `tca-vn-data.zip` (khoảng 0,5–0,6 GB) từ mục [Releases](https://github.com/waazei/pretrade-tca/releases) của dự án, kiểm tra tính toàn vẹn rồi đặt vào `storage/market.db`. Quá trình mất vài phút tùy tốc độ mạng. Khi xong, màn hình in ra số phiên và số dòng của từng bảng.
 
-**4. Hiệu chuẩn và kiểm chứng**
+Nếu mạng chặn việc tải tự động, bạn có thể tải `tca-vn-data.zip` thủ công từ trang Releases bằng trình duyệt, rồi chỉ đường dẫn tới file đó:
+
+```bash
+python scripts/load_snapshot.py ~/Downloads/tca-vn-data.zip
+```
+
+## Sử dụng
+
+Sau lệnh `streamlit run`, trình duyệt tự mở tại [http://localhost:8501](http://localhost:8501). Bấm `Ctrl + C` trong terminal khi muốn tắt.
+
+### Màn hình chính
+
+| Khu vực | Nội dung |
+|---|---|
+| **Thanh mã** (trên cùng) | Giá gần nhất tô màu theo tham chiếu, trần, sàn; khối lượng và giá trị giao dịch bình quân, biến động, spread của mã đang chọn. |
+| **Phiếu lệnh** (cột trái) | Chọn chiều Mua/Bán, mã, giá trị lệnh (tỷ đồng), khung giờ thực thi và tỷ lệ tham gia tối đa mỗi 15 phút (POV). |
+| **Chi phí dự kiến** (cột giữa) | Tổng chi phí theo bps và VND, phần chia giữa spread và tác động thị trường, hạng quy mô lệnh, khung thực thi gợi ý. |
+| **Sổ lệnh** (cột phải) | Sổ lệnh gần nhất đã thu và kết quả nếu khớp toàn bộ lệnh ngay lập tức. |
+
+### Các thẻ bên dưới
+
+| Thẻ | Dùng để |
+|---|---|
+| **Lịch chia lệnh** | Xem khối lượng nên đặt trong từng khung 15 phút theo VWAP hoặc POV. |
+| **Thanh khoản trong ngày** | Tìm khung giờ spread hẹp nhất trên bản đồ nhiệt theo phiên. |
+| **So sánh N mã** | Xếp hạng chi phí giao dịch cùng một giá trị trên toàn rổ. |
+| **Kiểm chứng** | Xem sai số mô hình spread và kết quả mô phỏng rải lệnh so với dồn lệnh. |
+| **Phương pháp** | Công thức, giả định và giới hạn của các con số trên màn hình. |
+
+### Ví dụ
+
+Muốn biết mua 20 tỷ đồng một mã vốn hóa trung bình tốn bao nhiêu: chọn **Mua**, chọn mã, nhập `20` vào ô *Giá trị lệnh (tỷ đồng)* và để khung giờ thực thi cả phiên. Cột giữa cho biết chi phí ước tính và lệnh này bằng bao nhiêu phần trăm khối lượng giao dịch bình quân ngày. Mở thẻ **Lịch chia lệnh** để xem cách rải lệnh theo từng khung giờ, rồi sang **So sánh N mã** để xem cùng 20 tỷ đó thì mã nào trong rổ rẻ hơn.
+
+### Tái lập kết quả kiểm chứng
+
+Các con số trong thẻ *Kiểm chứng* và trong báo cáo có thể được tính lại từ đầu trên chính bộ dữ liệu vừa tải:
 
 ```bash
 python scripts/calibrate.py
 ```
 
-Đo sai số spread ước lượng so với spread thật, hiệu chuẩn hệ số *k* theo walk-forward và mô phỏng rải lệnh so với dồn lệnh trên từng mã. Kết quả in ra màn hình và lưu vào `report/evidence/`. Hệ số hiệu chỉnh spread được ghi vào `storage/spread_calibration.json` và giao diện tự dùng ở lần mở sau.
+Script đo sai số spread ước lượng so với spread thật, hiệu chuẩn hệ số *k* theo walk-forward, mô phỏng rải lệnh so với dồn lệnh cho từng mã, rồi ghi kết quả vào `report/evidence/`. Vì dữ liệu giống hệt, kết quả sẽ trùng với các file đang có trong thư mục đó.
 
-### Đăng nhập và OTP
+## Dữ liệu
 
-Streaming của SSI v3 yêu cầu OTP. Sau lần duyệt đầu tiên trong ngày, phiên được lưu ở `storage/token.json` và tự gia hạn bằng refresh token. Vì vậy các script chạy sau đó trong ngày (kể cả bước kéo lịch sử lúc 15:05) không cần OTP nữa. Hạn của access token và refresh token được in ra mỗi lần đăng nhập. Khi refresh token hết hạn, lần chạy kế tiếp sẽ yêu cầu duyệt OTP lại.
+### Bộ dữ liệu
 
-## Chạy tự động hằng ngày
-
-### Windows: Task Scheduler
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1
-```
-
-Lệnh đăng ký tác vụ `TCA-VN daily` chạy `run_daily.py` lúc 08:40 từ thứ Hai đến thứ Sáu. Tác vụ chạy trong cửa sổ lệnh hiển thị để bạn theo dõi (và nhập OTP nếu dùng SMS), tự đánh thức máy khỏi chế độ ngủ và chạy bù ngay khi có thể nếu bị lỡ giờ. Script yêu cầu môi trường ảo nằm đúng ở `.venv` trong thư mục dự án.
-
-| Việc cần làm | Lệnh |
-|---|---|
-| Đổi giờ chạy | `powershell -ExecutionPolicy Bypass -File scripts\schedule_windows.ps1 -At 8:30AM` |
-| Chạy ngay | `Start-ScheduledTask -TaskName "TCA-VN daily"` |
-| Tạm dừng | `Disable-ScheduledTask -TaskName "TCA-VN daily"` |
-| Bật lại | `Enable-ScheduledTask -TaskName "TCA-VN daily"` |
-| Gỡ bỏ | `Unregister-ScheduledTask -TaskName "TCA-VN daily" -Confirm:$false` |
-
-> [!NOTE]
-> Tác vụ chỉ chạy khi máy đang bật. Nếu bạn tắt hẳn máy qua đêm, hãy mở máy và đăng nhập Windows trước 08:40, hoặc dùng lệnh *Chạy ngay* ở bảng trên.
-
-### macOS: cron
-
-Mở bảng lịch bằng `crontab -e` và thêm một dòng (thay đường dẫn bằng thư mục dự án của bạn):
-
-```cron
-40 8 * * 1-5 cd "$HOME/pretrade-tca" && mkdir -p logs && .venv/bin/python scripts/run_daily.py >> logs/cron.log 2>&1
-```
-
-Một số lưu ý trên macOS:
-
-- `cron` dùng giờ của máy. Nếu máy không đặt múi giờ Việt Nam (UTC+7), hãy quy đổi `40 8` cho đúng 08:40 giờ Việt Nam. Giờ dừng 15:05 trong script luôn tính theo giờ Việt Nam.
-- Mac phải thức lúc 08:40. Có thể hẹn giờ đánh thức máy bằng `sudo pmset repeat wakeorpoweron MTWRF 08:35:00`.
-- Lịch này chạy ngầm, không có cửa sổ để gõ mã. Vì vậy cần dùng Smart OTP (duyệt trên app iBoard), không dùng được OTP qua SMS.
-
-## Dữ liệu và lưu trữ
-
-Toàn bộ dữ liệu nằm trong một file SQLite ở chế độ WAL: `storage/market.db`. Mọi dấu thời gian lưu theo giờ Việt Nam (Asia/Ho_Chi_Minh).
+Toàn bộ dữ liệu nằm trong một file SQLite: `storage/market.db`. Mọi dấu thời gian lưu theo giờ Việt Nam (Asia/Ho_Chi_Minh).
 
 | Bảng | Nội dung | Nguồn |
 |---|---|---|
@@ -346,34 +264,59 @@ Toàn bộ dữ liệu nằm trong một file SQLite ở chế độ WAL: `stora
 | `spread_daily` | Spread theo mã, theo ngày: đo từ sổ lệnh thật và ước lượng từ nến | Tính từ các bảng trên |
 | `collector_log` | Nhật ký bộ thu: khởi động, heartbeat, kết nối lại, lỗi | Bộ thu |
 
-Dữ liệu được làm sạch trước khi ghi: chuẩn hóa định dạng thời gian và số, loại bản ghi thiếu trường bắt buộc hoặc giá không hợp lệ, khử trùng bằng mã băm nội dung tin, đếm tin đến muộn hơn 30 giây và ghi vào nhật ký. Lược đồ cột và quy tắc làm sạch chi tiết ở [`docs/data.md`](docs/data.md).
+Rổ theo dõi gồm 124 mã (97 mã HOSE, 27 mã HNX): thành phần VN100 và HNX30 cộng thêm VHC, ANV, PVI, trải đủ các nhóm thanh khoản cao, trung bình và thấp. Danh sách được chốt trong [`data_sample/universe.json`](data_sample/universe.json).
 
-`storage/` và `logs/` không được đưa lên git vì dung lượng lớn và có chứa phiên đăng nhập. Để người đọc có thể xem dữ liệu thật mà không cần chạy bộ thu, thư mục [`data_sample/`](data_sample/) chứa khoảng 200 dòng gần nhất của từng bảng cho một mã, được xuất tự động sau mỗi lần chạy.
+### Nguồn gốc
 
-> [!NOTE]
-> Bản sao mới tải về từ GitHub chưa có `storage/market.db`. Khi đó giao diện vẫn mở được và sẽ báo *"Chưa có dữ liệu"* kèm hướng dẫn. Chạy [bước 1 và bước 2](#quy-trình-đề-xuất) để tạo dữ liệu.
+Dữ liệu được thu từ **SSI FastConnect API v3** qua SDK chính thức [`ssi-sdk`](https://pypi.org/project/ssi-sdk/). Sổ lệnh và khớp lệnh được ghi trực tiếp từ luồng WebSocket trong giờ giao dịch, vì SSI không cung cấp sổ lệnh lịch sử. Nến 1 phút, nến ngày và VWAP chính thức được kéo qua REST sau mỗi phiên. Trước khi ghi, dữ liệu được chuẩn hóa định dạng thời gian và số, loại bản ghi thiếu trường bắt buộc hoặc giá không hợp lệ, khử trùng bằng mã băm nội dung tin, và đếm tin đến muộn hơn 30 giây vào nhật ký.
+
+Bộ dữ liệu phát hành là **bản sao nguyên vẹn** của cơ sở dữ liệu gốc, không lọc hay chỉnh sửa dòng nào. File kèm `manifest.json` ghi số dòng của từng bảng theo từng phiên và mã SHA-256. `load_snapshot.py` đối chiếu cả hai trước khi nhập, nên dữ liệu trên máy bạn trùng khớp với dữ liệu dùng trong báo cáo.
+
+Lược đồ cột và quy tắc làm sạch chi tiết ở [`docs/data.md`](docs/data.md). Quy trình thu dữ liệu và đóng gói bộ dữ liệu được mô tả trong [`docs/operations.md`](docs/operations.md). Thư mục [`data_sample/`](data_sample/) có sẵn vài trăm dòng mẫu của từng bảng để xem nhanh mà không cần tải bộ dữ liệu.
+
+## Kiến trúc
+
+```mermaid
+flowchart LR
+    subgraph SSI["SSI FastConnect v3"]
+        REST["REST<br/>nến 1 phút, nến ngày, VWAP"]
+        WS["WebSocket<br/>sổ lệnh + khớp lệnh"]
+    end
+    REST --> H["data.historical"]
+    WS --> C["data.collector"]
+    H --> CL["data.cleaning<br/>chuẩn hóa, khử trùng"]
+    C --> CL
+    CL --> DB[("SQLite<br/>storage/market.db")]
+    DB --> F["finance<br/>spread, impact, lịch chia lệnh"]
+    F --> A["analytics<br/>hiệu chuẩn, kiểm chứng, xếp hạng"]
+    A --> UI["Streamlit<br/>giao diện người dùng"]
+```
+
+Lớp `finance` chỉ gồm các hàm thuần, không đọc ghi dữ liệu, nên có thể kiểm thử độc lập. Chi tiết từng thành phần nằm ở [`docs/architecture.md`](docs/architecture.md).
 
 ## Cấu trúc thư mục
 
 ```
 pretrade-tca/
 ├── src/
-│   ├── ssi_api/        # cấu hình .env, đăng nhập và OTP, REST, WebSocket
-│   ├── data/           # lược đồ, làm sạch, lưu trữ SQLite, bộ thu, kéo lịch sử
+│   ├── ssi_api/        # cấu hình, đăng nhập, REST và WebSocket của SSI
+│   ├── data/           # lược đồ, làm sạch, lưu trữ SQLite, bộ thu, kéo lịch sử, snapshot
 │   ├── finance/        # spread, ước lượng spread, sổ lệnh, tác động, hồ sơ khối lượng, lịch, mô phỏng
 │   ├── analytics/      # chỉ số, mô hình spread, hiệu chuẩn, kiểm chứng, xếp hạng
 │   └── app/            # giao diện Streamlit
-├── scripts/            # check_connection, fetch_history, run_daily, calibrate, schedule_windows.ps1
-├── tests/              # 81 kiểm thử tự động
-├── data_sample/        # rổ mã đã chốt và mẫu dữ liệu thật
-├── docs/               # kiến trúc, dữ liệu, phương pháp
+├── scripts/
+│   ├── load_snapshot.py    # tải và nhập bộ dữ liệu
+│   ├── calibrate.py        # tính lại kết quả kiểm chứng
+│   └── ...                 # các script thu dữ liệu, xem docs/operations.md
+├── tests/              # 84 kiểm thử tự động
+├── data_sample/        # rổ mã đã chốt và mẫu dữ liệu
+├── docs/               # kiến trúc, dữ liệu, phương pháp, vận hành
 ├── report/             # dàn ý báo cáo và bằng chứng kiểm chứng (evidence/)
-├── .streamlit/         # giao diện sáng, phông chữ
-├── .env.example        # mẫu cấu hình
+├── .streamlit/         # cấu hình giao diện
 └── requirements.txt
 ```
 
-Hai thư mục `storage/` và `logs/` được tạo tự động khi chạy và không có trên GitHub.
+Thư mục `storage/` được tạo khi tải bộ dữ liệu và không nằm trên GitHub.
 
 ## Phương pháp
 
@@ -403,7 +346,7 @@ với *k* mặc định 0,6 và được hiệu chuẩn lại từ dữ liệu b
 pytest -q
 ```
 
-81 kiểm thử bao phủ các hàm tài chính (spread, ước lượng spread, ăn sổ lệnh, tác động, hồ sơ khối lượng, lịch, mô phỏng), quy tắc làm sạch và lưu trữ dữ liệu, cơ chế gia hạn phiên và cơ chế dừng bộ thu đúng giờ. Bộ kiểm thử dùng dữ liệu tổng hợp, không gọi mạng và không cần tài khoản SSI.
+Kết quả mong đợi: `84 passed`. Bộ kiểm thử bao phủ các hàm tài chính (spread, ước lượng spread, ăn sổ lệnh, tác động, hồ sơ khối lượng, lịch, mô phỏng), quy tắc làm sạch và lưu trữ dữ liệu, việc đóng gói và kiểm chứng bộ dữ liệu, cùng các cơ chế an toàn của bộ thu. Bộ kiểm thử dùng dữ liệu tổng hợp, không gọi mạng và không cần tải bộ dữ liệu.
 
 ## Xử lý sự cố
 
@@ -422,31 +365,31 @@ macOS không có lệnh `python` ngoài môi trường ảo. Dùng `python3.13` 
 <details>
 <summary><b><code>ModuleNotFoundError</code> khi chạy script</b></summary>
 
-Môi trường ảo chưa được kích hoạt. Kiểm tra đầu dòng lệnh có `(.venv)` chưa, nếu chưa thì kích hoạt lại rồi chạy lại lệnh.
+Môi trường ảo chưa được kích hoạt. Kiểm tra đầu dòng lệnh có `(.venv)` chưa; nếu chưa thì vào thư mục dự án, kích hoạt lại rồi chạy lại lệnh.
 </details>
 
 <details>
-<summary><b>Báo thiếu <code>SSI_API_KEY</code> / <code>SSI_API_SECRET</code></b></summary>
+<summary><b>Lỗi SSL hoặc <code>CERTIFICATE_VERIFY_FAILED</code> khi tải bộ dữ liệu trên macOS</b></summary>
 
-File `.env` chưa tồn tại hoặc nằm sai chỗ. File phải nằm ở thư mục gốc của dự án, cùng cấp với `requirements.txt`, và tên phải chính xác là `.env` (trên Windows, Notepad đôi khi tự thêm đuôi `.txt`).
+Python cài từ python.org trên macOS chưa có sẵn chứng chỉ. Mở *Applications → Python 3.x* và chạy **Install Certificates.command**, sau đó chạy lại `load_snapshot.py`. Cách khác là tải file thủ công như hướng dẫn ở mục [Về bước tải bộ dữ liệu](#về-bước-tải-bộ-dữ-liệu).
 </details>
 
 <details>
-<summary><b>Chờ mãi không đăng nhập được khi chạy <code>run_daily.py</code></b></summary>
+<summary><b>Báo "SHA-256 không khớp" hoặc "Số dòng không khớp"</b></summary>
 
-Script đang chờ bạn duyệt Smart OTP. Mở app SSI iBoard và duyệt yêu cầu đăng nhập. Nếu hết hạn, script tự gửi lại yêu cầu mới, mặc định chờ tối đa 180 phút (`--otp-wait`).
+File tải về bị hỏng hoặc chưa tải trọn. Chạy lại `python scripts/load_snapshot.py`. Dữ liệu trên máy không bị ảnh hưởng, vì DB chỉ được đặt vào chỗ sau khi kiểm tra thành công.
 </details>
 
 <details>
-<summary><b>Lỗi 401 hoặc bị đăng xuất giữa chừng</b></summary>
+<summary><b>Báo "storage/market.db đã có dữ liệu"</b></summary>
 
-Thường do có một chương trình khác đăng nhập cùng API key trong lúc bộ thu đang chạy. Chỉ chạy một script SSI tại một thời điểm. Nếu `fetch_history.py` bị gián đoạn, chạy lại với `--only-missing`.
+Máy đã có bộ dữ liệu từ lần trước. Muốn thay bằng bản mới, chạy `python scripts/load_snapshot.py --force`. DB cũ được đổi tên thành `market.backup-<thời gian>.db` thay vì bị xóa.
 </details>
 
 <details>
 <summary><b>Giao diện báo "Chưa có dữ liệu"</b></summary>
 
-`storage/market.db` chưa có dữ liệu. Chạy `python scripts/fetch_history.py` để có nến lịch sử. Spread thật và sổ lệnh chỉ có sau khi `run_daily.py` thu ít nhất một phiên.
+Bước tải bộ dữ liệu chưa chạy hoặc chưa thành công. Chạy `python scripts/load_snapshot.py` và đợi tới dòng *"Đã nhập dữ liệu vào storage/market.db"*.
 </details>
 
 <details>
@@ -459,10 +402,10 @@ Chạy giao diện ở cổng khác: `streamlit run src/app/streamlit_app.py --s
 
 - HOSE chỉ công bố 3 mức giá tốt nhất, nên mô hình chỉ đo được thanh khoản **nhìn thấy**. Lệnh ẩn, giao dịch thỏa thuận và lô lẻ nằm ngoài phạm vi.
 - Sổ lệnh lịch sử không có sẵn qua API, chỉ thu được theo thời gian thực. Số phiên sổ lệnh vì vậy giới hạn ở những ngày đã tự thu.
+- Bộ dữ liệu phát hành là ảnh chụp tại một thời điểm. Giao diện hiển thị dữ liệu tới phiên cuối cùng trong bộ dữ liệu, không cập nhật theo thời gian thực.
 - Spread ước lượng từ nến có sai số. Sai số này được đo và công bố trong `report/evidence/spread_accuracy.csv`.
 - Hệ số *k* được hiệu chuẩn từ khối lượng gộp theo khung thời gian, không phải từ lệnh của một nhà đầu tư cụ thể, nên có xu hướng cao hơn thực tế.
 - Mô phỏng dùng dữ liệu quá khứ và không tính đến phản ứng của thị trường với chính lệnh của người dùng.
-- Streaming cần OTP. Nếu refresh token hết hạn vào ngày không ai duyệt OTP, ngày đó sẽ không thu được sổ lệnh.
 
 Mọi con số do công cụ đưa ra là **ước lượng có sai số**, không phải cam kết về chi phí thực tế.
 
