@@ -145,3 +145,33 @@ def liquidity_tier(q_over_adv: float) -> str:
     if q_over_adv < 0.20:
         return "lớn (5–20% ADV)"
     return "rất lớn (>20% ADV)"
+
+
+# ---------------------------------------------------------------- % tham gia tối ưu (đánh đổi tác động – rủi ro thời gian)
+# Thực hiện Q với tỷ lệ tham gia ρ (lệnh / khối lượng thị trường) mất T = (Q/ADV)/ρ phiên.
+#   Tác động   = k·σ·√(Q / KL thị trường trong lúc thực hiện) = k·σ·√ρ   (trùng công thức trên khi T = 1 phiên)
+#   Rủi ro     = σ·√(T/3): độ lệch chuẩn chi phí do giá trôi khi còn giữ phần lệnh chưa khớp, giảm tuyến tính
+#                (Almgren & Chriss, 2000)
+# Mục tiêu: min  k·σ·√ρ + λ·σ·√(q/(3ρ)),  q = Q/ADV  ⇒  ρ* = λ·√(q/3) / k   (σ triệt tiêu).
+# λ là mức ngại rủi ro: λ = 1 cân bằng kỳ vọng với một độ lệch chuẩn; λ = 2 ưu tiên xong nhanh.
+RISK_AVERSION = {"Cân bằng": 1.0, "Cần xong nhanh": 2.0}
+RHO_MIN, RHO_MAX = 0.05, 0.50
+
+
+def optimal_participation(q_over_adv: float, k: float = DEFAULT_K, risk_aversion: float = 1.0,
+                          lo: float = RHO_MIN, hi: float = RHO_MAX) -> float:
+    """ρ* = λ·√(q/3)/k, chặn trong [lo, hi] và làm tròn tới 1%."""
+    if not (q_over_adv and q_over_adv > 0 and k and k > 0) or np.isnan(q_over_adv):
+        return float("nan")
+    rho = risk_aversion * np.sqrt(q_over_adv / 3.0) / k
+    return float(np.round(np.clip(rho, lo, hi), 2))
+
+
+def participation_tradeoff(q_over_adv: float, sigma_daily: float, k: float = DEFAULT_K, risk_aversion: float = 1.0,
+                           rhos: np.ndarray | None = None) -> pd.DataFrame:
+    """Bảng [rho, impact_bps, risk_bps, objective_bps, sessions] để vẽ đường đánh đổi."""
+    rhos = np.linspace(0.02, 0.6, 59) if rhos is None else np.asarray(rhos, dtype=float)
+    imp = k * sigma_daily * np.sqrt(rhos) * BPS
+    risk = sigma_daily * np.sqrt(q_over_adv / (3.0 * rhos)) * BPS
+    return pd.DataFrame({"rho": rhos, "impact_bps": imp, "risk_bps": risk,
+                         "objective_bps": imp + risk_aversion * risk, "sessions": q_over_adv / rhos})

@@ -21,6 +21,7 @@ if str(SRC) not in sys.path:
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import plotly.graph_objects as go  # noqa: E402
+from plotly.subplots import make_subplots  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from analytics.calibration import calibrate  # noqa: E402
@@ -34,7 +35,8 @@ from analytics.spread_model import (SpreadCalibration, _liquidity_values, accura
 from data.live_feed import LiveFeed  # noqa: E402
 from data.status import collector_state  # noqa: E402
 from data.storage import Storage  # noqa: E402
-from finance.impact import DEFAULT_K, estimate_cost, liquidity_tier  # noqa: E402
+from finance.impact import (DEFAULT_K, RISK_AVERSION, estimate_cost, liquidity_tier,  # noqa: E402
+                            optimal_participation, participation_tradeoff)
 from finance.schedule import (LOT, SESSION_END, build_horizon, horizon_schedule,  # noqa: E402
                               participation_breaches, pov_schedule, recommend_horizon, required_participation,
                               round_order_qty, sessions_needed, vwap_schedule)
@@ -373,37 +375,75 @@ default_sym = symbols.index("TCB") if "TCB" in symbols else 0
 symbar_slot = st.empty()           # dòng thông tin mã nằm trên ba cột nhưng phụ thuộc mã chọn trong phiếu lệnh
 c_ticket, c_cost, c_book = st.columns([0.95, 1.75, 1.05], gap="small")
 
+TICKET_KEYS = ("side", "symbol", "order_bn", "custom_win", "w_start", "w_end", "n_sess", "p_mode", "p_manual", "use_cal")
+bins = session_bins() + ["15:00"]
+
+
+@st.fragment
+def ticket_form() -> None:
+    """Phiếu lệnh: đổi thông số chỉ chạy lại phần này; bấm "Phân tích" mới tính lại cả trang."""
+    st.segmented_control("Chiều lệnh", ["Mua", "Bán"], default="Mua", width="stretch", key="side",
+                         label_visibility="collapsed")
+    st.selectbox("Mã cổ phiếu", symbols, index=default_sym, key="symbol",
+                 format_func=lambda s: f"{s}   {boards.get(s, '')}")
+    st.number_input("Giá trị lệnh (tỷ đồng)", min_value=0.1, max_value=500.0, value=2.0, step=0.5, format="%.1f",
+                    key="order_bn")
+    if st.toggle("Tự chọn khung thời gian", value=False, key="custom_win",
+                 help="Tắt: tính từ thời điểm phân tích tới hết phiên, nếu không kịp với giới hạn tham "
+                      "gia thì tự kéo sang các phiên sau (tối đa 5). Bật: tự chọn giờ bắt đầu, giờ kết "
+                      "thúc và số phiên."):
+        c1, c2, c3 = st.columns([1, 1, 0.9])
+        c1.selectbox("Từ", session_bins(), index=session_bins().index("13:00"), key="w_start")
+        c2.selectbox("Đến", bins[1:], index=len(bins) - 2, key="w_end")
+        c3.number_input("Số phiên", min_value=1, max_value=5, value=1, step=1, key="n_sess")
+    mode = st.segmented_control(
+        "Mục tiêu thực hiện", ["Cân bằng", "Cần xong nhanh", "Tự chọn %"], default="Cân bằng", key="p_mode",
+        width="stretch",
+        help="Hệ thống tự tính % khối lượng thị trường tối đa mỗi khung 15 phút. Mua càng gắt thì tác động giá càng "
+             "lớn, mua càng chậm thì càng lâu xong và giá càng dễ chạy ngược. Cân bằng: tối thiểu chi phí kỳ vọng "
+             "+ 1 độ lệch chuẩn rủi ro. Cần xong nhanh: coi rủi ro giá chạy nặng gấp đôi nên mua gắt hơn. "
+             "Tự chọn %: tự đặt giới hạn.")
+    if mode == "Tự chọn %":
+        st.slider("Tối đa % khối lượng thị trường mỗi 15 phút", 5, 50, 20, 5, key="p_manual",
+                  help="Giới hạn tham gia (POV): mỗi lệnh con không vượt tỷ lệ này so với khối lượng "
+                       "khớp của thị trường trong cùng khung 15 phút.")
+    st.toggle("Dùng hệ số k hiệu chuẩn (proxy)", value=False, key="use_cal",
+              help="Mặc định k = 0,6 theo tài liệu. Bật để dùng k hồi quy |lợi suất 15 phút| theo khối lượng "
+                   "toàn thị trường từ nến 1 phút. Đây là proxy (quan hệ biến động–khối lượng), không phải "
+                   "tác động đo trực tiếp từ lệnh thật của một nhà đầu tư.")
+    cur = {key: st.session_state.get(key) for key in TICKET_KEYS}
+    if "applied" not in st.session_state:          # lần mở đầu tiên: phân tích ngay với thông số mặc định
+        st.session_state["applied"] = cur
+    if cur != st.session_state["applied"]:
+        st.markdown(f'<p class="chart-sub" style="margin:4px 0 2px;color:{AMBER}">Thông số đã thay đổi. Bấm '
+                    '<b>Phân tích</b> để cập nhật kết quả.</p>', unsafe_allow_html=True)
+    if st.button("Phân tích", key="run_analysis", type="primary", icon=":material/play_arrow:", width="stretch"):
+        st.session_state["applied"] = cur
+        st.rerun(scope="app")
+
+
 with c_ticket:
     with st.container(border=True, key="p_ticket"):
         panel_head("Phiếu lệnh giả định", "không gửi lệnh tới sàn")
-        side = st.segmented_control("Chiều lệnh", ["Mua", "Bán"], default="Mua", width="stretch", key="side",
-                                    label_visibility="collapsed") or "Mua"
-        side_key = "buy" if side == "Mua" else "sell"
-        symbol = st.selectbox("Mã cổ phiếu", symbols, index=default_sym,
-                              format_func=lambda s: f"{s}   {boards.get(s, '')}")
-        order_bn = st.number_input("Giá trị lệnh (tỷ đồng)", min_value=0.1, max_value=500.0, value=2.0, step=0.5,
-                                   format="%.1f")
-        order_value = order_bn * 1e9
-        bins = session_bins() + ["15:00"]
-        live_on, replay = True, False        # luôn kết hợp dữ liệu realtime, luôn phân tích tại thời điểm hiện tại
-        as_of = pd.Timestamp(datetime.now(TZ)).floor("s")
-        start_bin, end_bin = "09:00", "15:00"
-        custom_win = st.toggle("Tự chọn khung thời gian", value=False, key="custom_win",
-                               help="Tắt: tính từ thời điểm phân tích tới hết phiên, nếu không kịp với giới hạn tham "
-                                    "gia thì tự kéo sang các phiên sau (tối đa 5). Bật: tự chọn giờ bắt đầu, giờ kết "
-                                    "thúc và số phiên.")
-        if custom_win:
-            c1, c2, c3 = st.columns([1, 1, 0.9])
-            w_start = c1.selectbox("Từ", session_bins(), index=session_bins().index("13:00"), key="w_start")
-            w_end = c2.selectbox("Đến", bins[1:], index=len(bins) - 2, key="w_end")
-            n_sess = int(c3.number_input("Số phiên", min_value=1, max_value=5, value=1, step=1, key="n_sess"))
-        participation = st.slider("Tối đa % khối lượng thị trường mỗi 15 phút", 5, 50, 20, 5,
-                                  help="Giới hạn tham gia (POV): mỗi lệnh con không vượt tỷ lệ này so với khối lượng "
-                                       "khớp của thị trường trong cùng khung 15 phút.") / 100
-        use_cal = st.toggle("Dùng hệ số k hiệu chuẩn (proxy)", value=False,
-                            help="Mặc định k = 0,6 theo tài liệu. Bật để dùng k hồi quy |lợi suất 15 phút| theo khối lượng "
-                                 "toàn thị trường từ nến 1 phút. Đây là proxy (quan hệ biến động–khối lượng), không phải "
-                                 "tác động đo trực tiếp từ lệnh thật của một nhà đầu tư.")
+        ticket_form()
+        p_note = st.empty()
+
+P = st.session_state["applied"]       # thông số của lần bấm "Phân tích" gần nhất (không phải giá trị đang chỉnh)
+side = P.get("side") or "Mua"
+side_key = "buy" if side == "Mua" else "sell"
+symbol = P.get("symbol") if P.get("symbol") in symbols else symbols[default_sym]
+order_bn = float(P.get("order_bn") or 2.0)
+order_value = order_bn * 1e9
+live_on, replay = True, False        # luôn kết hợp dữ liệu realtime, luôn phân tích tại thời điểm hiện tại
+as_of = pd.Timestamp(datetime.now(TZ)).floor("s")
+start_bin, end_bin = "09:00", "15:00"
+custom_win = bool(P.get("custom_win"))
+w_start = P.get("w_start") or "13:00"
+w_end = P.get("w_end") or SESSION_END
+n_sess = int(P.get("n_sess") or 1)
+p_mode = P.get("p_mode") or "Cân bằng"
+p_manual = float(P.get("p_manual") or 20) / 100
+use_cal = bool(P.get("use_cal"))
 
 k, k_note = DEFAULT_K, "k = 0,6 theo tài liệu"
 if use_cal:
@@ -442,6 +482,16 @@ if snap is not None:
     est = estimate_cost(qty, snap.adv_live, snap.sigma_live, snap.half_spread_bps, k)
 else:
     est = estimate_cost(qty, m.adv, m.sigma_daily, m.half_spread_bps, k)
+# % tham gia: tự tính theo đánh đổi tác động giá – rủi ro thời gian, hoặc người dùng tự đặt
+participation, rho_star = p_manual, float("nan")
+if p_mode != "Tự chọn %":
+    rho_star = optimal_participation(est.participation_of_adv, k, RISK_AVERSION[p_mode])
+    if np.isfinite(rho_star):
+        participation = rho_star
+    clip = (" (chạm mức sàn 5%)" if participation <= 0.05 else " (chạm mức trần 50%)" if participation >= 0.5 else "")
+    p_note.markdown(f'<p class="chart-sub" style="margin:2px 0 6px">Tối đa <b>{vn(participation * 100)}%</b> khối lượng '
+                    f'thị trường mỗi 15 phút{clip}: mức tối ưu cho lệnh bằng {vn(est.participation_of_adv * 100, 2)}% '
+                    f'khối lượng ngày ({p_mode.lower()}). Xem cách tính ở tab Phương pháp.</p>', unsafe_allow_html=True)
 rec_start, rec_end, rec_text = recommend_horizon(est.participation_of_adv)
 rec_sentence = (f"Lệnh này {rec_text}" if rec_text.startswith("cần") else
                 "Chưa đủ dữ liệu để gợi ý khung giờ" if rec_text == "không xác định" else f"Nên {rec_text}")
@@ -758,32 +808,70 @@ with st.container(border=True, key="p_tabs"):
         with a:
             xi = list(range(len(hz)))
             lbl = (hz["phien"] + " " + hz["bin"]).tolist()
-            fig = go.Figure()
-            fig.add_bar(x=xi, y=hz["vwap_qty"], name="Lệnh con theo lịch VWAP", marker_color=ACCENT, customdata=lbl,
-                        marker_line_width=0, hovertemplate="%{customdata}: %{y:,.0f} cổ phiếu<extra></extra>")
-            fig.add_bar(x=xi, y=hz["pov_qty"], name=f"Lịch POV (tối đa {vn(participation * 100)}%)", customdata=lbl,
-                        marker_color=DOT, marker_line_width=0, hovertemplate="%{customdata}: %{y:,.0f} cổ phiếu<extra></extra>")
-            fig.add_scatter(x=xi, y=hz["expected_volume"], name="Khối lượng thị trường kỳ vọng", yaxis="y2", customdata=lbl,
-                            mode="lines", line=dict(color=MUTED, width=1.5, dash="dot"),
-                            hovertemplate="%{customdata}: %{y:,.0f}<extra></extra>")
-            plot_layout(fig, height=380, bargap=0.3, barmode="group")
+            ev = hz["expected_volume"].replace(0, np.nan)
+            cd = np.column_stack([lbl, hz["expected_volume"]])
+            # trên: số cổ phiếu cần đặt mỗi khung (trục tự co theo cỡ lệnh); dưới: lệnh chiếm bao nhiêu % thị trường
+            fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.68, 0.32], vertical_spacing=0.06)
+            fig.add_bar(x=xi, y=hz["vwap_qty"], name="Lệnh con theo lịch VWAP", marker_color=ACCENT, customdata=cd,
+                        marker_line_width=0, row=1, col=1,
+                        hovertemplate="%{customdata[0]}: %{y:,.0f} cổ phiếu (thị trường kỳ vọng %{customdata[1]:,.0f})<extra></extra>")
+            fig.add_bar(x=xi, y=hz["pov_qty"], name=f"Lịch POV (tối đa {vn(participation * 100)}%)", customdata=cd,
+                        marker_color=DOT, marker_line_width=0, row=1, col=1,
+                        hovertemplate="%{customdata[0]}: %{y:,.0f} cổ phiếu (thị trường kỳ vọng %{customdata[1]:,.0f})<extra></extra>")
+            r_vwap, r_pov = hz["vwap_qty"] / ev * 100, hz["pov_qty"] / ev * 100
+            fig.add_scatter(x=xi, y=r_vwap, name="VWAP", showlegend=False, customdata=lbl, mode="lines+markers",
+                            marker=dict(size=5), line=dict(color=ACCENT, width=2), row=2, col=1,
+                            hovertemplate="%{customdata}: VWAP chiếm %{y:.1f}% thị trường<extra></extra>")
+            fig.add_scatter(x=xi, y=r_pov, name="POV", showlegend=False, customdata=lbl, mode="lines+markers",
+                            marker=dict(size=5), line=dict(color=MUTED, width=1.5), row=2, col=1,
+                            hovertemplate="%{customdata}: POV chiếm %{y:.1f}% thị trường<extra></extra>")
+            fig.add_hline(y=participation * 100, row=2, col=1, line=dict(color=AMBER, width=1.5, dash="dot"),
+                          annotation_text=f"giới hạn {vn(participation * 100)}%", annotation_position="top right",
+                          annotation_font=dict(size=11, color=AMBER))
+            plot_layout(fig, height=440, bargap=0.3, barmode="group")
             first = hz.groupby("session").head(1).index.tolist()
             for i in first[1:]:
-                fig.add_vline(x=i - 0.5, line=dict(color=LINE, width=1.5, dash="dash"))
+                fig.add_vline(x=i - 0.5, line=dict(color=LINE, width=1.5, dash="dash"), row="all", col=1)
             for i in first:
                 if (hz["session"] == hz.loc[i, "session"]).sum() < 4:      # phiên quá ngắn: nhãn sẽ đè lên nhau
                     continue
                 fig.add_annotation(x=i - 0.4, y=1.0, yref="paper", text=hz.loc[i, "phien"], showarrow=False,
                                    xanchor="left", yanchor="top", font=dict(size=11, color=MUTED))
-            tv = [i for i in xi if hz.loc[i, "bin"].endswith(":00") or i in first]
-            fig.update_xaxes(tickvals=tv, ticktext=[hz.loc[i, "bin"] for i in tv], tickangle=0, showgrid=False)
-            fig.update_layout(yaxis=dict(title=dict(text="cổ phiếu", font=dict(color=MUTED, size=12)),
-                                         rangemode="tozero", tickformat="~s"),
-                              yaxis2=dict(overlaying="y", side="right", showgrid=False, rangemode="tozero",
-                                          tickformat=".2s", tickfont=dict(color=MUTED),
-                                          title=dict(text="khối lượng thị trường", font=dict(color=MUTED, size=12))),
-                              legend=dict(y=1.06, yanchor="bottom"), margin=dict(l=4, r=56, t=26, b=8))
+            # nhãn trục x: 1–2 phiên ghi từng giờ, nhiều phiên chỉ ghi đầu phiên sáng/chiều; bỏ nhãn quá sát nhau
+            hours = ("09", "10", "11", "13", "14") if plan["n"] <= 2 else ("09", "13")
+            cand = [i for i in xi if i in first or hz.loc[i, "bin"].endswith(":00") and hz.loc[i, "bin"][:2] in hours]
+            if len(xi) <= 12:                                       # cửa sổ ngắn: ghi nhãn mọi khung
+                cand = list(xi)
+            gap = max(1, int(np.ceil(len(xi) * 48 / 1100)))       # ~48px cho một nhãn "HH:MM"
+            tv = []
+            for i in cand:
+                if not tv or i - tv[-1] >= gap:
+                    tv.append(i)
+                elif i in first and tv[-1] not in first:           # ưu tiên nhãn đầu phiên
+                    tv[-1] = i
+            fig.update_xaxes(tickvals=tv, ticktext=[hz.loc[i, "bin"] for i in tv], tickangle=0, showgrid=False,
+                             range=[-0.6, len(xi) - 0.4])
+            fig.update_xaxes(showticklabels=False, row=1, col=1)
+            top = float(np.nanmax([r_vwap.max(), r_pov.max(), participation * 100])) * 1.25
+            fig.update_yaxes(title=dict(text="cổ phiếu / khung", font=dict(color=MUTED, size=12)),
+                             rangemode="tozero", tickformat="~s", row=1, col=1)
+            fig.update_yaxes(title=dict(text="% thị trường", font=dict(color=MUTED, size=12)), range=[0, top],
+                             ticksuffix="%", nticks=4, row=2, col=1)
+            fig.update_layout(legend=dict(y=1.04, yanchor="bottom"), margin=dict(l=4, r=8, t=26, b=8))
             st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+            pv = vn(participation * 100)
+            st.markdown(
+                f'<div class="note" style="font-size:12.5px;line-height:1.55">'
+                f'<b style="color:{ACCENT}">■ Lệnh con theo lịch VWAP</b>: chia lệnh lớn thành nhiều lệnh nhỏ, mỗi khung 15 phút '
+                f'đặt theo tỷ lệ với khối lượng thị trường thường khớp ở khung đó (thị trường khớp nhiều thì đặt nhiều). '
+                f'Mục tiêu là giá khớp bình quân sát giá VWAP của phiên; lệnh chiếm cùng một % thị trường ở mọi khung '
+                f'(đường xanh ở tầng dưới) và kéo dài tới hết cửa sổ.<br>'
+                f'<b style="color:{MUTED}">■ Lịch POV</b> (Percentage of Volume, theo % khối lượng): mỗi khung mua đúng {pv}% '
+                f'khối lượng thị trường cho tới khi đủ lệnh rồi dừng. Xong sớm hơn nên ít chịu rủi ro giá chạy, nhưng dồn '
+                f'lệnh vào đầu cửa sổ nên tác động giá ở các khung đó lớn hơn.<br>'
+                f'<b style="color:{AMBER}">Tầng dưới</b>: mỗi lịch chiếm bao nhiêu % khối lượng thị trường so với giới hạn {pv}%. '
+                f'Đường xanh vượt giới hạn nghĩa là lệnh quá lớn so với thanh khoản của cửa sổ đã chọn.</div>',
+                unsafe_allow_html=True)
         with b:
             over = plan["req"] > participation
             st.markdown(f'<div class="big-stat"><div class="v" style="color:{AMBER if over else INK}">{vn(plan["req"] * 100, 1)}%</div>'
@@ -822,13 +910,14 @@ with st.container(border=True, key="p_tabs"):
                 fig = go.Figure()
                 fig.add_bar(x=sched["bin"], y=sched["qty"], name="Lệnh con theo lịch VWAP", marker_color=ACCENT,
                             marker_line_width=0, hovertemplate="%{x}: %{y:,.0f} cổ phiếu<extra></extra>")
-                fig.add_scatter(x=profile["bin"], y=profile["mean_volume"], name="Khối lượng thị trường bình quân",
+                _pf = profile[profile["mean_volume"] > 0]
+                fig.add_scatter(x=_pf["bin"], y=_pf["mean_volume"], name="Khối lượng thị trường bình quân (trục phải)",
                                 yaxis="y2", mode="lines", line=dict(color=MUTED, width=1.5, dash="dot"))
                 plot_layout(fig, height=360, bargap=0.35)
-                fig.update_layout(yaxis=dict(title=dict(text="cổ phiếu", font=dict(color=MUTED, size=12)),
+                fig.update_layout(yaxis=dict(title=dict(text="cổ phiếu / khung", font=dict(color=MUTED, size=12)),
                                              rangemode="tozero", tickformat="~s"),
                                   yaxis2=dict(overlaying="y", side="right", showgrid=False, rangemode="tozero",
-                                              tickformat=".2s", tickfont=dict(color=MUTED),
+                                              tickformat="~s", tickfont=dict(color=MUTED),
                                               title=dict(text="khối lượng thị trường", font=dict(color=MUTED, size=12))),
                                   legend=dict(y=1.04, yanchor="bottom"), margin=dict(l=4, r=56, t=16, b=8))
                 fig.update_xaxes(type="category", tickangle=0)
@@ -901,7 +990,7 @@ with st.container(border=True, key="p_tabs"):
         if ranked.empty:
             st.info("Chưa có mã nào đủ dữ liệu để so sánh.")
         else:
-            view = ranked[["symbol", "last_price", "adv_value_bn", "q_over_adv_pct", "spread_bps", "spread_source",
+            view = ranked[["symbol", "last_price", "adv_value_bn", "q_over_adv_pct", "spread_bps",
                            "half_spread_bps", "impact_bps", "total_cost_bps"]].copy()
             view.insert(1, "board", view["symbol"].map(boards))
             st.dataframe(view, hide_index=True, width="stretch", height=480, column_config={
@@ -911,7 +1000,6 @@ with st.container(border=True, key="p_tabs"):
                 "adv_value_bn": st.column_config.NumberColumn("GTGD bình quân (tỷ)", format="%.1f"),
                 "q_over_adv_pct": st.column_config.NumberColumn("Lệnh / KL ngày", format="%.2f%%"),
                 "spread_bps": st.column_config.NumberColumn("Spread (bps)", format="%.1f"),
-                "spread_source": st.column_config.TextColumn("Nguồn spread"),
                 "half_spread_bps": st.column_config.NumberColumn("Nửa spread", format="%.1f"),
                 "impact_bps": st.column_config.NumberColumn("Tác động", format="%.1f"),
                 "total_cost_bps": st.column_config.ProgressColumn(
@@ -1035,6 +1123,34 @@ with st.container(border=True, key="p_tabs"):
                                    + (f" {len(thin)} mã khớp dưới 95% theo lịch (thanh khoản mỏng): {', '.join(thin)}." if thin else ""))
 
     with t_method:
+        to = participation_tradeoff(est.participation_of_adv, est.sigma_daily, k,
+                                    RISK_AVERSION.get(p_mode, 1.0)) if np.isfinite(est.sigma_daily) else pd.DataFrame()
+        if not to.empty and np.isfinite(est.participation_of_adv):
+            lam = RISK_AVERSION.get(p_mode, 1.0)
+            st.markdown(f'<p class="chart-title">Chọn % tham gia cho lệnh hiện tại</p><p class="chart-sub">'
+                        f'Lệnh {vn(qty)} cổ phiếu {symbol} = {vn(est.participation_of_adv * 100, 2)}% khối lượng ngày, '
+                        f'σ ngày {vn(est.sigma_daily * 100, 2)}%, k = {vn(k, 2)}, λ = {vn(lam, 0)}. Điểm thấp nhất của '
+                        'đường tổng là mức tham gia tối ưu.</p>', unsafe_allow_html=True)
+            x = to["rho"] * 100
+            hov = np.column_stack([to["sessions"]])
+            fig = go.Figure()
+            fig.add_scatter(x=x, y=to["impact_bps"], name="Tác động giá", mode="lines", line=dict(color=ACCENT, width=2),
+                            hovertemplate="ρ %{x:.0f}%: %{y:.1f} bps<extra></extra>")
+            fig.add_scatter(x=x, y=to["risk_bps"] * lam, name=f"Rủi ro giá chạy × λ", mode="lines",
+                            line=dict(color=MUTED, width=2), customdata=hov,
+                            hovertemplate="ρ %{x:.0f}%: %{y:.1f} bps, mất %{customdata[0]:.2f} phiên<extra></extra>")
+            fig.add_scatter(x=x, y=to["objective_bps"], name="Tổng", mode="lines", line=dict(color=INK, width=2.5),
+                            hovertemplate="ρ %{x:.0f}%: %{y:.1f} bps<extra></extra>")
+            if np.isfinite(rho_star):
+                fig.add_vline(x=rho_star * 100, line=dict(color=AMBER, width=1.5, dash="dot"),
+                              annotation_text=f"ρ* = {vn(rho_star * 100)}%", annotation_position="top",
+                              annotation_font=dict(size=11, color=AMBER))
+            plot_layout(fig, height=300)
+            fig.update_xaxes(title=dict(text="% khối lượng thị trường mỗi khung (ρ)", font=dict(color=MUTED, size=12)),
+                             ticksuffix="%", showgrid=False)
+            fig.update_yaxes(title=dict(text="bps", font=dict(color=MUTED, size=12)), rangemode="tozero")
+            fig.update_layout(legend=dict(y=1.04, yanchor="bottom"), margin=dict(l=4, r=8, t=26, b=8))
+            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
         st.markdown(f"""
 <div class="method">
 
@@ -1047,8 +1163,11 @@ with st.container(border=True, key="p_tabs"):
   × 10.000. Đang dùng {k_note}. k hiệu chuẩn là **proxy**: hồi quy |lợi suất khung 15 phút| theo khối lượng toàn thị
   trường, nên đo quan hệ biến động–khối lượng chứ không đo tác động của một lệnh cụ thể (không có dữ liệu khớp lệnh của
   nhà đầu tư). Dùng để so sánh tương đối giữa các mã, không phải chi phí bảo đảm.
-- **Lịch VWAP** chia lệnh theo tỷ trọng khối lượng median của từng khung 15 phút. **Giới hạn tham gia** chặn mỗi lệnh con
-  không vượt tỷ lệ đã chọn của khối lượng thị trường.
+- **Lịch VWAP** chia lệnh theo tỷ trọng khối lượng median của từng khung 15 phút. **Giới hạn tham gia** ρ chặn mỗi lệnh con
+  không vượt ρ × khối lượng thị trường của khung (lịch POV).
+- **ρ tối ưu** (Almgren & Chriss, 2000): mua với tỷ lệ ρ thì mất q/ρ phiên (q = lệnh / KL ngày). Tác động = k·σ·√ρ, rủi ro
+  giá trôi = σ·√(q/(3ρ)). Cực tiểu tác động + λ × rủi ro cho ρ* = λ·√(q/3)/k, chặn trong 5–50%. *Cân bằng* λ = 1,
+  *Cần xong nhanh* λ = 2. λ là khẩu vị rủi ro của người đặt lệnh, k là giả định nên ρ* là tối ưu theo mô hình.
 - **Quy mô lệnh** (Kissell, 2013): dưới 1% khối lượng ngày là nhỏ, 1–5% vừa, 5–20% lớn, trên 20% rất lớn.
 - **Kết hợp dữ liệu realtime**: nến 1 phút của phiên đang diễn ra (REST SSI, không cần OTP) tới thời điểm phân tích,
   so với các phiên đã thu TRƯỚC phiên đó. Ba tỷ số hôm nay/bình thường: khối lượng đã khớp so với mức thường thấy tới
@@ -1056,13 +1175,12 @@ with st.container(border=True, key="p_tabs"):
   vào spread nền). Đầu phiên dữ liệu còn ít nên tỷ số được co về 1 (tỷ số^w, w tăng dần tới 1). Lịch chia lệnh bắt đầu từ
   khung 15 phút hiện tại; phiên đang diễn ra dùng khối lượng kỳ vọng đã điều chỉnh, các phiên sau dùng bình quân lịch sử.
   Không chọn khung thời gian thì hệ thống tính tới hết phiên và tự kéo sang phiên sau (tối đa 5) khi không đủ với giới hạn
-  tham gia. Sổ lệnh realtime cần luồng WebSocket có OTP nên không dùng ở đây; ô sổ lệnh là bản đã lưu.
+  tham gia. Giá khớp và sổ lệnh 3 mức giá cập nhật qua luồng WebSocket SSI (không cần OTP); mất kết nối thì dùng bản đã lưu.
 - **Màu** theo quy ước bảng giá: một phần ba rẻ nhất rổ màu xanh, giữa màu vàng, một phần ba đắt nhất màu đỏ.
 
 **Giới hạn:** HOSE chỉ công bố 3 mức giá nên chỉ đo được thanh khoản nhìn thấy; lệnh ẩn, thỏa thuận và lô lẻ nằm ngoài mô hình.
 Spread ước lượng từ nến có sai số lớn hơn ở mã ít giao dịch. Mô phỏng dùng dữ liệu quá khứ, không gồm phản ứng của thị trường
-với chính lệnh của bạn, nên chỉ đo độ bám VWAP, không đo số tiền tiết kiệm. Sổ lệnh hiển thị là bản đã lưu tại thời điểm ghi
-bên cạnh, không phải giá hiện tại.
+với chính lệnh của bạn, nên chỉ đo độ bám VWAP, không đo số tiền tiết kiệm.
 
 </div>""", unsafe_allow_html=True)
 

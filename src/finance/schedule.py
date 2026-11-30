@@ -133,6 +133,8 @@ def build_horizon(profile: pd.DataFrame, start_bin: str, end_bin: str = SESSION_
         for b in bins:
             if lo <= b < hi:
                 v = vol.get(b, 0.0)
+                if v <= 0:          # khung không có khớp lệnh trong lịch sử (09:00–09:15 là ATO, khớp ghi ở 09:15)
+                    continue
                 if s == 0:
                     v *= today_scale
                     if b == start_bin:
