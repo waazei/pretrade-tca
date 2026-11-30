@@ -42,15 +42,15 @@ bị thổi phồng.
 
 **Kiểm định ngoài mẫu** (`out_of_sample_spread`, xuất `report/evidence/spread_oos.csv`): expanding window theo ngày.
 Với mỗi phiên d, phần bù chỉ được fit bằng các phiên trước d rồi đo sai số trên d; gộp mọi phiên test. Kết quả trên
-797 cặp test (dữ liệu tới 20/11, khung liên tục theo sàn):
+904 cặp test (12 phiên sổ lệnh tới 23/11, khung liên tục theo sàn):
 
 | Cách | MAE tất cả | MAE nhóm thấp | Lệch TB |
 |---|---|---|---|
-| Ước lượng thô | 3,85 | 8,78 | −3,69 |
-| Thô × hệ số nhân (cách cũ) | 4,39 | 12,17 | +0,03 |
-| Thô + bù cộng (đang dùng) | **2,91** | **6,24** | −1,57 |
+| Ước lượng thô | 4,10 | 9,32 | −3,97 |
+| Thô × hệ số nhân (cách cũ) | 4,61 | 12,63 | −0,14 |
+| Thô + bù cộng (đang dùng) | **3,13** | **6,77** | −1,83 |
 
-(bps.) Phần bù fit trên toàn bộ 1.073 cặp mà app đang dùng: chung +1,65; cao +0,61; vừa +2,01; thấp +5,41 bps. Nhóm thanh khoản được gán theo GTGD 20 phiên
+(bps.) Phần bù fit trên toàn bộ 1.180 cặp mà app đang dùng: chung +1,70; cao +0,64; vừa +2,12; thấp +5,63 bps. Nhóm thanh khoản được gán theo GTGD 20 phiên
 gần nhất. Đây là đặc tính ổn định của mã, không dùng thông tin spread của phiên test.
 
 ## 2. Walk-the-book (`finance/book.py`)
@@ -87,6 +87,12 @@ quy tắc tick (close − open, fallback close − close₋₁). λ cao → giá
   VWAP không có trần tham gia; `participation_breaches` liệt kê các khung vượt trần đã chọn để giao diện cảnh báo.
 - **Lịch POV**: Qᵢ = min(còn lại, participation × KL kỳ vọng khungᵢ) làm tròn lô; hết cửa sổ còn dư → cảnh báo.
 - **Tỷ lệ tham gia cần thiết** = Q / KL kỳ vọng trong cửa sổ.
+- **Tỷ lệ tham gia tối ưu** (`finance/impact.py: optimal_participation`): thực hiện Q với tỷ lệ tham gia ρ mất T = q/ρ phiên
+  (q = Q/ADV). Tác động = k·σ·√ρ (trùng §3 khi T = 1 phiên); rủi ro giá trôi khi còn giữ phần lệnh chưa khớp, giảm tuyến
+  tính = σ·√(T/3) (Almgren & Chriss 2000). Cực tiểu `k·σ·√ρ + λ·σ·√(q/(3ρ))` cho nghiệm đóng **ρ\* = λ·√(q/3)/k**
+  (σ triệt tiêu), chặn trong 5–50%, làm tròn 1%. *Cân bằng*: λ = 1 (kỳ vọng + 1 độ lệch chuẩn); *Cần xong nhanh*: λ = 2.
+  Lệnh càng lớn so với ADV hoặc càng ngại rủi ro thì ρ\* càng cao; mã càng dễ bị tác động (k lớn) thì ρ\* càng thấp.
+  λ là khẩu vị rủi ro, k là giả định, nên ρ\* là tối ưu theo mô hình. Test kiểm tra nghiệm đóng trùng cực tiểu tìm bằng lưới.
 
 **Ngưỡng Q/ADV** (Kissell 2013, thông lệ bàn giao dịch): <1% không đáng kể; 1–5% vừa (một buổi); 5–20% lớn (cả ngày);
 >20% rất lớn (nhiều phiên / thỏa thuận — HOSE cho phép thỏa thuận từ 20.000 cp).
@@ -112,9 +118,9 @@ tin tức làm giá biến động mạnh trong một khung cũng được quy c
 
 Mốc so sánh: nếu giá đi ngẫu nhiên với phương sai tỷ lệ theo khối lượng, |r| = c·x·|Z| với Z ~ N(0,1) và c ≈ 1. Khi đó
 k_OLS ≈ c·E|Z| = c·√(2/π) ≈ 0,80 và median(y/x) ≈ c·0,674, dù **không có** tác động lệnh nào. Dữ liệu cho k_OLS ≈ 0,68 và
-median ≈ 0,52 (47.612 quan sát), tức c ≈ 0,78–0,85. Mức này hoàn toàn giải thích được bằng biến động thông thường.
-Walk-forward (17 phiên train, 8 phiên test) cũng cho thấy k hiệu chuẩn (0,69) dự báo |lợi suất khung| ngoài mẫu **không tốt
-hơn** k = 0,6 mặc định: MAE 25,67 so với 25,08 bps.
+median ≈ 0,53 (49.512 quan sát, 26 phiên nến), tức c ≈ 0,79–0,85. Mức này hoàn toàn giải thích được bằng biến động thông thường.
+Walk-forward (18 phiên train 19/10–11/11, 8 phiên test 12/11–23/11) cũng cho thấy k hiệu chuẩn (0,68) dự báo |lợi suất
+khung| ngoài mẫu **không tốt hơn** k = 0,6 mặc định: MAE 26,03 so với 25,62 bps (15.171 quan sát test).
 Vì vậy k hiệu chuẩn chỉ nên đọc là cận trên thô / thước đo so sánh tương đối; mặc định app dùng k = 0,6 theo tài liệu
 (Bouchaud et al. 2018, ch. 12; Tóth et al. 2011).
 
@@ -124,18 +130,20 @@ Vì vậy k hiệu chuẩn chỉ nên đọc là cận trên thô / thước đo
    với k = 0.6. Kết quả lưu `report/evidence/`.
 2. **Mô phỏng chia lệnh**: hồ sơ KL ước lượng từ phiên train; trên từng phiên test mô phỏng lệnh = 2% ADV theo lịch VWAP
    và dồn lệnh; báo cáo |độ lệch| trung bình & độ lệch chuẩn so với VWAP ngày (tracking error) và tỷ lệ khớp.
-   Kết quả (124 mã, 8 phiên test): rải bám VWAP sát hơn ở 120/124 mã, median 16,3 so với 57,7 bps; tỷ lệ khớp trung bình
-   98,4% so với 99,8%. 7 mã khớp dưới 95% theo lịch: BWE, LHC, PVB, PVI, SJS, SLS, TIG. Trước khi đổi sang chia lô theo
+   Kết quả (124 mã, 8 phiên test): rải bám VWAP sát hơn ở 120/124 mã, median 15,3 so với 60,3 bps; tỷ lệ khớp trung bình
+   98,2% so với 99,7%. Riêng 117 mã khớp ≥ 95%: median 14,9 so với 59,8 bps. 7 mã khớp dưới 95% theo lịch: BWE, LHC, PVI,
+   SJS, SLS, TIG, VCS. Trước khi đổi sang chia lô theo
    phần dư lớn nhất có 16 mã như vậy, vì phần dư của mọi khung bị dồn vào khung ATC cuối phiên.
 3. **Spread ước lượng vs thật**: bảng sai số trong mẫu của ước lượng thô, biểu đồ phân tán và bảng sai số **ngoài mẫu** của
    spread sau hiệu chỉnh (tab "Kiểm chứng → Spread ước lượng và thật"; `spread_accuracy.csv`, `spread_oos.csv`).
 4. **Đối chiếu VWAP chính thức** (`securitiesSummary.average_price`): độ lệch VWAP tính từ nến so với VWAP SSI (độ đầy đủ dữ liệu) và trượt giá của lịch so với VWAP chính thức.
-5. **Test tự động** (`pytest`): 106 test cho công thức, bảo toàn khối lượng, làm tròn lô, hiệu chỉnh spread ngoài mẫu,
+5. **Test tự động** (`pytest`): 124 test cho công thức, bảo toàn khối lượng, làm tròn lô, hiệu chỉnh spread ngoài mẫu,
    khung giờ theo sàn, xử lý thiếu dữ liệu/trùng/ngoài giờ, đóng gói dữ liệu, cơ chế dừng của bộ thu, và giả lập lỗi
-   (SQLite `database is locked`, lỗi ghi nhật ký, luồng realtime `failed`, rớt mạng rồi nối lại).
+   (SQLite `database is locked`, lỗi ghi nhật ký, luồng realtime `failed`, rớt mạng rồi nối lại), tỷ lệ tham gia tối ưu, và
+   nguồn realtime của giao diện (giới hạn 5 mã, thử kết nối lại, giữ ảnh chụp sổ lệnh qua lần khởi động lại).
 
 Bằng chứng chỉ tính trên 124 mã của `data_sample/universe.json`. DGC và HAH có dữ liệu từ lần chạy thử rổ 49 mã sáng 17/11
-nhưng bị loại. Các file `schedule_test_DGC.csv`, `schedule_test_HAH.csv` cũ không còn được tạo.
+nhưng bị loại; các file kết quả cũ của hai mã này đã được xóa khỏi `report/evidence/`.
 
 ## 8. Giới hạn tổng hợp
 
@@ -144,5 +152,5 @@ nhưng bị loại. Các file `schedule_test_DGC.csv`, `schedule_test_HAH.csv` c
 - Mô phỏng trên dữ liệu quá khứ không chứa phản ứng với chính lệnh của người dùng → chỉ đo độ bám VWAP và tỷ lệ khớp.
 - Spread ước lượng (cho mã thiếu sổ lệnh) có sai số ngoài mẫu lớn nhất ở nhóm thanh khoản thấp.
 - Phiên 17/11 của 77 mã chỉ có sổ lệnh từ 11:12. Đo được spread ngày đó lệch so với các phiên khác của chính các mã này
-  +0,14 bps (median), so với +0,04 bps ở nhóm có đủ phiên, nên vẫn giữ lại.
+  +0,14 bps (median), so với +0,04 bps ở nhóm có đủ phiên (đo trên dữ liệu tới 20/11), nên vẫn giữ lại.
 - Không phải khuyến nghị đầu tư; không đặt lệnh.

@@ -45,7 +45,7 @@ from finance.spread_estimators import tick_size  # noqa: E402
 from finance.volume_profile import session_bins  # noqa: E402
 from ssi_api.config import SPREAD_CAL_PATH, TOKEN_PATH, VN_TZ, get_settings  # noqa: E402
 
-st.set_page_config(page_title="Phân tích chi phí giao dịch Việt Nam", page_icon=":material/candlestick_chart:",
+st.set_page_config(page_title="Ước lượng chi phí thực thi và lập lịch chia lệnh cho lệnh lớn trên thị trường chứng khoán Việt Nam", page_icon=":material/candlestick_chart:",
                    layout="wide", initial_sidebar_state="collapsed")
 
 # ================================================================ bảng màu (nền sáng, quy ước bảng giá VN)
@@ -68,15 +68,14 @@ st.markdown(f"""
 [data-testid="stVerticalBlock"] {{ gap: 0.6rem; }}
 
 /* thanh trên cùng */
-.appbar {{ background:{SURF}; border:1px solid {LINE}; border-top:4px solid {NAVY}; border-radius:6px;
-          padding:16px 20px 14px 20px; margin-bottom:8px; text-align:center; }}
-.logo {{ font-family:{BODY}; font-weight:800; font-size:27px; line-height:1.2; color:{NAVY};
-        text-transform:uppercase; letter-spacing:0.01em; }}
+.appbar {{ background:transparent; border:none; padding:10px 20px 6px 20px; margin-bottom:4px; text-align:center; }}
+.logo {{ font-family:{BODY}; font-weight:800; font-size:25px; line-height:1.25; color:{NAVY};
+        text-transform:uppercase; letter-spacing:0.01em; text-wrap:balance; max-width:1100px; margin:0 auto; }}
 .appbar .abbr {{ font-family:{BODY}; font-weight:600; font-size:15px; margin-top:3px; color:{MUTED}; }}
 .appbar .abbr .b {{ color:{ACCENT}; }}
 .appbar .abbr .r {{ color:{DOWN}; }}
 .appbar .nav {{ font-size:13px; color:{MUTED}; margin-top:6px; }}
-@media (max-width: 900px) {{ .logo {{ font-size:21px; }} .appbar .abbr {{ font-size:13.5px; }} }}
+@media (max-width: 900px) {{ .logo {{ font-size:19px; }} .appbar .abbr {{ font-size:13.5px; }} }}
 .appbar .right {{ display:flex; align-items:center; gap:14px; font-size:12.5px; color:{MUTED}; }}
 .appbar .right b {{ color:{INK}; font-weight:500; font-variant-numeric:tabular-nums; }}
 .pill {{ display:inline-flex; align-items:center; gap:7px; padding:3px 10px; border-radius:999px;
@@ -342,10 +341,10 @@ LIVE_REFRESH_S = 3      # giây giữa hai lần cập nhật thanh giá và s�
 
 
 @st.cache_resource(show_spinner=False)
-def live_feed(version: int = 2):        # đổi version khi sửa LiveFeed để không dùng lại đối tượng cũ trong cache
+def live_feed(version: int = 3):        # đổi version khi sửa LiveFeed để không dùng lại đối tượng cũ trong cache
     """Một kết nối WebSocket dùng chung cho mọi phiên trình duyệt (đăng nhập không OTP, cùng phiên với REST)."""
     from ssi_api.client import _sdk  # noqa: PLC0415
-    feed = LiveFeed(lambda: _sdk().Stream(fresh_auth()).streaming)
+    feed = LiveFeed(lambda: _sdk().Stream(fresh_auth()).streaming, cache_path=DB_PATH.parent / "live_cache.db")
     feed.start()
     return feed
 
@@ -365,9 +364,9 @@ live_dot = {"live": UP, "idle": REF, "failed": DOWN}.get(_state, MUTED)
 last_q = status["quotes"]["last_ts"] or ""
 st.markdown(f"""
 <div class="appbar">
-  <div class="logo">Phân tích chi phí giao dịch Việt Nam</div>
+  <div class="logo">Ước lượng chi phí thực thi và lập lịch chia lệnh cho lệnh lớn trên thị trường chứng khoán Việt Nam</div>
   <div class="abbr">(<span class="b">TCA</span><span class="r">-VN</span> – <span class="b">Transaction Cost Analysis</span> <span class="r">Vietnam</span>)</div>
-  <div class="nav">Ước lượng chi phí và lịch chia lệnh cho lệnh lớn, cổ phiếu sàn HOSE và HNX</div>
+  <div class="nav">Dành cho nhà đầu tư cá nhân vốn lớn, môi giới và quỹ nhỏ cần biết chi phí và cách chia lệnh trước khi đặt lệnh<br>Cổ phiếu sàn HOSE và HNX, dữ liệu realtime SSI FastConnect</div>
 </div>""", unsafe_allow_html=True)
 
 # ================================================================ lựa chọn mã (phiếu lệnh) — cần trước dòng thông tin mã
@@ -424,9 +423,8 @@ def ticket_form() -> None:
 
 with c_ticket:
     with st.container(border=True, key="p_ticket"):
-        panel_head("Phiếu lệnh giả định", "không gửi lệnh tới sàn")
+        panel_head("Phiếu lệnh giả định")
         ticket_form()
-        p_note = st.empty()
 
 P = st.session_state["applied"]       # thông số của lần bấm "Phân tích" gần nhất (không phải giá trị đang chỉnh)
 side = P.get("side") or "Mua"
@@ -488,10 +486,6 @@ if p_mode != "Tự chọn %":
     rho_star = optimal_participation(est.participation_of_adv, k, RISK_AVERSION[p_mode])
     if np.isfinite(rho_star):
         participation = rho_star
-    clip = (" (chạm mức sàn 5%)" if participation <= 0.05 else " (chạm mức trần 50%)" if participation >= 0.5 else "")
-    p_note.markdown(f'<p class="chart-sub" style="margin:2px 0 6px">Tối đa <b>{vn(participation * 100)}%</b> khối lượng '
-                    f'thị trường mỗi 15 phút{clip}: mức tối ưu cho lệnh bằng {vn(est.participation_of_adv * 100, 2)}% '
-                    f'khối lượng ngày ({p_mode.lower()}). Xem cách tính ở tab Phương pháp.</p>', unsafe_allow_html=True)
 rec_start, rec_end, rec_text = recommend_horizon(est.participation_of_adv)
 rec_sentence = (f"Lệnh này {rec_text}" if rec_text.startswith("cần") else
                 "Chưa đủ dữ liệu để gợi ý khung giờ" if rec_text == "không xác định" else f"Nên {rec_text}")
@@ -633,7 +627,7 @@ with symbar_slot.container():
 # ================================================================ cột giữa: chi phí ước tính
 with c_cost:
     with st.container(border=True, key="p_cost"):
-        panel_head("Chi phí ước tính", f"{k_note}, spread {sp_src}")
+        panel_head("Chi phí ước tính")
         rank_txt = f"Rẻ thứ {pos[0] + 1}/{len(ranked)} mã trong rổ" if len(pos) else ""
         if snap is not None:
             src_txt = "SSI" if snap.source == "ssi" else "phiên gần nhất đã lưu"
@@ -718,30 +712,41 @@ with c_cost:
 @st.fragment(run_every=LIVE_REFRESH_S if feed is not None else None)
 def book_view(stored: pd.DataFrame):
     """Sổ lệnh 3 mức giá + khớp ngay; có WebSocket thì tự cập nhật vài giây một lần."""
-    book = stored
+    book, from_feed, fresh = stored, False, False
     if feed is not None:
-        lq = feed.quote_frame(symbol, datetime.now(TZ).date().isoformat())
-        if lq.empty and feed.is_fresh(feed.quote(symbol)):
-            lq = feed.quote_frame(symbol)
-        if not lq.empty:
-            book = lq
+        if hasattr(feed, "flush_cache"):
+            feed.flush_cache()                       # lưu sổ lệnh mới nhất để ngoài giờ / lần mở sau vẫn có
+        lq = feed.quote_frame(symbol)                # sổ lệnh realtime mới nhất (đang chạy hoặc ảnh chụp gần nhất)
+        try:
+            newer = stored.empty or pd.to_datetime(lq["ts"].iloc[0]) >= pd.to_datetime(stored["ts"].iloc[0])
+        except (TypeError, ValueError, KeyError, IndexError):
+            newer = True
+        if not lq.empty and newer:
+            book, from_feed, fresh = lq, True, feed.is_fresh(feed.quote(symbol))
     bk = latest_book_cost(storage, symbol, side_key, qty, quote=book if not book.empty else None)
     if feed is not None:      # trạng thái kết nối realtime (yêu cầu của đề: hiển thị trạng thái kết nối dữ liệu)
-        _kinds, _bad = getattr(feed, "n_by_kind", {}), getattr(feed, "n_bad", {})
-        age = f", tin gần nhất {time.time() - feed.last_msg_at:.0f} giây trước" if feed.last_msg_at else ""
+        _bad = getattr(feed, "n_bad", {})
+        age = f" · tin gần nhất {time.time() - feed.last_msg_at:.0f} giây trước" if feed.last_msg_at else ""
         st.markdown(f'<div class="sub" style="margin:-4px 0 6px 0">Kết nối realtime: '
                     f'<b style="color:{UP if feed.state == "connected" else DOWN}">'
                     f'{"đang kết nối" if feed.state == "connected" else "lỗi" if feed.state == "failed" else feed.state}</b>'
-                    f' · {_kinds.get("quote", 0):,} tin sổ lệnh, {_kinds.get("trade", 0):,} tin khớp lệnh'
-                    f'{age}'.replace(",", ".")
+                    f'{age}'
                     + (f' · bỏ qua {sum(_bad.values())} tin không đọc được: {getattr(feed, "last_bad", "")}'
                        if sum(_bad.values()) else '')
                     + (f' · {feed.error}' if feed.error else '') + '</div>', unsafe_allow_html=True)
     book_ts = pd.to_datetime(book["ts"].iloc[0]) if not book.empty else None
     bts = f"{book_ts:%H:%M:%S %d/%m}" if book_ts is not None else ""
-    # Sổ lệnh cũ hơn 2 phút (thị trường đóng cửa, bộ thu dừng hoặc đang xem bộ dữ liệu phát hành) → ảnh chụp lịch sử
+    # Sổ lệnh cũ hơn 2 phút (ngoài giờ giao dịch, mất kết nối hoặc chỉ có bộ dữ liệu phát hành) → ảnh chụp
     book_stale = book_ts is not None and (datetime.now(TZ) - book_ts).total_seconds() > BOOK_FRESH_SECONDS
-    panel_head("Sổ lệnh", (f"ảnh chụp lịch sử lúc {bts}" if book_stale else f"realtime lúc {bts}") if bts else "chưa có dữ liệu")
+    if not bts:
+        head = "chưa có dữ liệu"
+    elif from_feed and (fresh or not book_stale):
+        head = f"realtime lúc {bts}"
+    elif from_feed:
+        head = f"ảnh chụp realtime gần nhất lúc {bts}"
+    else:
+        head = f"ảnh chụp lịch sử lúc {bts}"
+    panel_head("Sổ lệnh", head)
     if book.empty:
         st.markdown('<div class="sub">Mã này chưa có sổ lệnh. Dữ liệu sẽ có sau phiên thu realtime đầu tiên.</div>',
                     unsafe_allow_html=True)

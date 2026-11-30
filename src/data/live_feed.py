@@ -1,12 +1,16 @@
 """Nguồn realtime cho giao diện: một kết nối WebSocket SSI dùng chung, giữ sổ lệnh và lệnh khớp MỚI NHẤT của mỗi mã.
 
-Khác bộ thu (data.collector): không ghi cơ sở dữ liệu, chỉ giữ bản mới nhất trong bộ nhớ để giao diện đọc.
+Khác bộ thu (data.collector): không ghi cơ sở dữ liệu thị trường (market.db), chỉ giữ bản mới nhất trong bộ nhớ
+để giao diện đọc. Sổ lệnh mới nhất của mỗi mã được lưu thêm vào một tệp đệm nhỏ (live_cache.db) để ngoài giờ giao
+dịch hoặc khi khởi động lại vẫn hiện được ảnh chụp realtime gần nhất.
 Đăng nhập không cần OTP (API dữ liệu thị trường). Mỗi API key chỉ có một phiên: không chạy run_daily/fetch_history
 cùng lúc với giao diện.
 """
 from __future__ import annotations
 
+import json
 import logging
+import sqlite3
 import threading
 import time
 from typing import Any, Callable
@@ -20,6 +24,36 @@ log = logging.getLogger(__name__)
 MAX_WATCH = 5            # số mã theo dõi cùng lúc (máy chủ từ chối đăng ký cả rổ với phiên không OTP)
 RETRY_AFTER_S = 60       # kết nối hỏng → thử lại sau chừng này giây
 FRESH_S = 120            # tin cũ hơn chừng này giây không còn coi là "realtime"
+CACHE_EVERY_S = 3        # ghi tệp đệm sổ lệnh tối đa một lần mỗi chừng này giây cho mỗi mã
+
+
+class QuoteCache:
+    """Sổ lệnh realtime mới nhất của mỗi mã, lưu trong SQLite (một dòng/mã)."""
+
+    def __init__(self, path):
+        self.path = str(path)
+        with sqlite3.connect(self.path) as con:
+            con.execute("CREATE TABLE IF NOT EXISTS last_quote (symbol TEXT PRIMARY KEY, trading_date TEXT, "
+                        "ts TEXT, saved_at REAL, payload TEXT)")
+
+    def save(self, rec: dict, saved_at: float) -> None:
+        body = {k: v for k, v in rec.items() if k != "_at"}
+        with sqlite3.connect(self.path, timeout=2) as con:
+            con.execute("INSERT OR REPLACE INTO last_quote VALUES (?,?,?,?,?)",
+                        (rec["symbol"], rec.get("trading_date"), str(rec.get("ts")), saved_at,
+                         json.dumps(body, default=str)))
+
+    def load(self) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        with sqlite3.connect(self.path, timeout=2) as con:
+            for sym, saved_at, payload in con.execute("SELECT symbol, saved_at, payload FROM last_quote"):
+                try:
+                    rec = json.loads(payload)
+                except ValueError:
+                    continue
+                rec["_at"] = float(saved_at or 0)
+                out[sym] = rec
+        return out
 
 
 def _install_raw_frames() -> None:
@@ -42,7 +76,7 @@ def _install_raw_frames() -> None:
 
 class LiveFeed:
     def __init__(self, open_service: Callable[[], Any], symbols: list[str] | None = None,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, cache_path=None):
         self._open = open_service
         self.symbols = [s.upper() for s in (symbols or [])][-MAX_WATCH:]
         self._clock = clock
@@ -58,6 +92,18 @@ class LiveFeed:
         self.n_by_kind = {"quote": 0, "trade": 0}
         self.n_bad = {"quote": 0, "trade": 0}
         self.last_bad: dict[str, str] = {}
+        self._cache, self._cached_at = None, {}
+        if cache_path is not None:
+            try:
+                self._cache = QuoteCache(cache_path)
+                loaded = self._cache.load()                 # ảnh chụp realtime gần nhất từ lần chạy trước
+                self._cached_at = {k: v["_at"] for k, v in loaded.items()}
+                for v in loaded.values():
+                    v["_at"] = 0.0                          # chưa nhận lại tin mới thì không coi là realtime
+                self._quotes.update(loaded)
+            except Exception as exc:  # noqa: BLE001 — tệp đệm hỏng không được làm sập giao diện
+                log.warning("Không dùng được tệp đệm sổ lệnh: %s", exc)
+                self._cache = None
 
     # ---------------------------------------------------------------- kết nối
     def start(self) -> None:
@@ -155,6 +201,28 @@ class LiveFeed:
             self.last_msg_at = rec["_at"]
             self.n_msgs += 1
             self.n_by_kind[kind] = self.n_by_kind.get(kind, 0) + 1
+        if kind == "quote" and self._cache is not None:
+            sym = rec["symbol"]
+            if rec["_at"] - self._cached_at.get(sym, 0) >= CACHE_EVERY_S:
+                self._cached_at[sym] = rec["_at"]
+                try:
+                    self._cache.save(rec, rec["_at"])
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("Không ghi được tệp đệm sổ lệnh: %s", exc)
+
+    def flush_cache(self) -> None:
+        """Ghi ngay sổ lệnh mới nhất của mọi mã (dùng khi đóng)."""
+        if self._cache is None:
+            return
+        with self._lock:
+            recs = [dict(r) for r in self._quotes.values()]
+        for r in recs:
+            if r.get("_at", 0) > self._cached_at.get(r["symbol"], 0):
+                try:
+                    self._cache.save(r, r["_at"])
+                    self._cached_at[r["symbol"]] = r["_at"]
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _get(self, store: dict, symbol: str, day: str | None) -> dict | None:
         with self._lock:

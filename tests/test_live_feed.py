@@ -26,6 +26,12 @@ class FakeSvc:
     def subscribe_symbol_quote(self, s):
         self.subs.append(("quote", list(s)))
 
+    def unsubscribe_symbol_trade(self, s):
+        self.subs.append(("-trade", list(s)))
+
+    def unsubscribe_symbol_quote(self, s):
+        self.subs.append(("-quote", list(s)))
+
     def disconnect(self):
         self.disconnected = True
 
@@ -81,3 +87,33 @@ def test_failed_connection_retries_after_delay():
     feed.ensure_alive()
     assert len(attempts) == 2 and feed.state == "connected"
     assert ("quote", ["TCB"]) in attempts[1].subs
+
+
+def test_watch_subscribes_one_symbol_at_a_time_and_caps_the_list():
+    svc = FakeSvc()
+    feed = LiveFeed(lambda: svc, None, FakeClock())
+    feed.start()
+    assert svc.subs == []                                          # chưa đăng ký gì khi chưa chọn mã
+    for sym in ["TCB", "TCB", "POW", "VIC", "SSI", "HPG", "FPT"]:
+        feed.watch(sym)
+    assert ("quote", ["TCB"]) in svc.subs and svc.subs.count(("quote", ["TCB"])) == 1
+    assert feed.symbols == ["POW", "VIC", "SSI", "HPG", "FPT"]      # giữ tối đa 5 mã gần nhất
+    assert ("-quote", ["TCB"]) in svc.subs
+
+
+def test_quote_cache_survives_restart(tmp_path):
+    from data.live_feed import LiveFeed
+    clock = [1000.0]
+    q = {"symbol": "TCB", "trading_time": "2026-11-30T14:44:59+07:00",
+         "bid_prices": [20750, 20700, 20650], "bid_volumes": [5000, 8000, 9000],
+         "ask_prices": [20800, 20850, 20900], "ask_volumes": [4000, 7000, 12000]}
+    f1 = LiveFeed(lambda: None, clock=lambda: clock[0], cache_path=tmp_path / "c.db")
+    f1.handle("quote", q)
+    clock[0] += 1
+    f1.handle("quote", {**q, "bid_volumes": [6000, 8000, 9000]})   # trong 3 giây: chưa ghi
+    f1.flush_cache()                                                # ghi bản mới nhất
+    f2 = LiveFeed(lambda: None, clock=lambda: clock[0] + 3600, cache_path=tmp_path / "c.db")
+    fr = f2.quote_frame("TCB")
+    assert not fr.empty and float(fr["bid_vol1"].iloc[0]) == 6000
+    assert str(fr["ts"].iloc[0].date()) == "2026-11-30"
+    assert not f2.is_fresh(f2.quote("TCB"))                        # ảnh chụp cũ, không gọi là realtime
