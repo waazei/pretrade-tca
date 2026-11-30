@@ -271,13 +271,31 @@ def resolve_universe(md, tokens: list[str], cache_path: Path, refresh: bool = Fa
 
 
 # ---------------------------------------------------------------- Streaming
+class StreamFailed(RuntimeError):
+    """SDK báo trạng thái kết nối 'failed': không tự kết nối lại được (vd. phiên cần OTP mới)."""
+
+
+def connection_state(evt: Any) -> str:
+    """Trạng thái của ConnectionEvent: connected / reconnected / disconnected / failed ('' nếu không rõ)."""
+    st = getattr(evt, "state", None)
+    if st is None and isinstance(evt, dict):
+        st = evt.get("state")
+    return str(st or "").lower()
+
+
 def run_stream(auth, symbols: list[str], handler: MessageHandler,
                until: Callable[[], bool], on_event: Callable[[str, str], None] | None = None,
                token_path: Path | None = None, stop: threading.Event | None = None) -> None:
     """Đăng ký trade + quote cho `symbols`, gọi handler(kind, dict) cho mỗi tin.
 
     Dừng khi until() đúng hoặc khi `stop` được bật (bên giám sát yêu cầu dừng).
+    Sự kiện kết nối được ghi qua on_event: 'connection' (mọi trạng thái), 'data_gap' (thời gian mất kết nối,
+    ghi khi nối lại). Nếu SDK báo 'failed' → dừng vòng chờ ngay và ném StreamFailed, thay vì chờ tới giờ đóng
+    cửa với một kết nối đã chết.
     """
+    halt = stop if stop is not None else threading.Event()
+    failure: dict[str, str] = {}
+    down_since: list[float | None] = [None]
     sdk = _sdk()
     stream = sdk.Stream(auth)
     svc = stream.streaming
@@ -308,9 +326,22 @@ def run_stream(auth, symbols: list[str], handler: MessageHandler,
 
     def _on_conn(evt):
         text = str(to_plain(evt))
+        state = connection_state(evt)
         log.warning("Sự kiện kết nối: %s", text)
         if on_event:
             on_event("connection", text)
+        if state == "disconnected":
+            down_since[0] = time.monotonic()
+        elif state in ("reconnected", "connected") and down_since[0] is not None:
+            gap = time.monotonic() - down_since[0]
+            down_since[0] = None
+            if on_event:
+                on_event("data_gap", f"seconds={gap:.1f}")
+        elif state == "failed":
+            failure["error"] = str(getattr(evt, "error", None) or text)
+            if on_event:
+                on_event("stream_failed", failure["error"])
+            halt.set()
 
     svc.on_data = _on_data
     try:
@@ -324,7 +355,6 @@ def run_stream(auth, symbols: list[str], handler: MessageHandler,
     log.info("Đã đăng ký trade + quote cho %d mã.", len(symbols))
     last_access = getattr(auth.token, "access_token", None)
     try:
-        halt = stop if stop is not None else threading.Event()
         # Chỉ ngủ bằng Event.wait (không gọi svc.wait/join luồng của SDK): vòng lặp luôn quay lại kiểm tra giờ dừng.
         while not until() and not halt.wait(2.0):
             # SDK tự gia hạn token khi streaming; lưu lại ngay để token.json luôn giữ refresh token MỚI NHẤT.
@@ -337,3 +367,5 @@ def run_stream(auth, symbols: list[str], handler: MessageHandler,
     finally:
         svc.disconnect()
         log.info("Đã ngắt kết nối streaming.")
+    if failure:
+        raise StreamFailed(failure["error"])

@@ -4,8 +4,13 @@
    - 'quote': spread niêm yết THẬT, trung bình theo thời gian trên sổ lệnh X-QUOTE (chỉ khớp lệnh liên tục)
    - 'est'  : spread ƯỚC LƯỢNG từ nến 1 phút = max(1 bước giá, Abdi–Ranaldo)  (finance/spread_estimators.py)
 2. Kiểm chứng: ở những (mã, ngày) có cả hai → đo sai số của ước lượng (MAE, lệch, tương quan thứ hạng).
-3. Hiệu chỉnh: hệ số = median(thật / ước lượng) theo nhóm thanh khoản (tam phân vị GTGD bình quân).
-4. Khi dùng: mã có đủ sổ lệnh thật → dùng spread thật; nếu không → ước lượng × hệ số của nhóm.
+3. Hiệu chỉnh CỘNG: bù = median(thật − ước lượng) theo nhóm thanh khoản (tam phân vị GTGD bình quân).
+   Lý do chọn phép cộng: ~90% ước lượng đúng bằng 1 bước giá, còn spread thật = 1 bước giá + phần vượt
+   (sổ lệnh thưa, chênh 2 bước) — sai lệch có dạng cộng. Kiểm định ngoài mẫu theo ngày
+   (`out_of_sample_spread`) cho thấy hệ số NHÂN median(thật/ước lượng) làm MAE tăng, nhất là ở nhóm
+   thanh khoản thấp, nên đã bỏ; phép cộng giảm MAE so với ước lượng thô.
+4. Khi dùng: mã có đủ sổ lệnh thật → dùng spread thật; nếu không → ước lượng + bù của nhóm
+   (không thấp hơn 1 bước giá).
 """
 from __future__ import annotations
 
@@ -34,13 +39,27 @@ def load_boards(universe_path: Path) -> dict[str, str]:
         return {}
 
 
+def load_universe(universe_path: Path) -> list[str]:
+    """Danh sách mã của rổ đã chốt (data_sample/universe.json); rỗng nếu không đọc được."""
+    try:
+        return [str(s).upper() for s in json.loads(Path(universe_path).read_text(encoding="utf-8")).get("symbols", [])]
+    except (OSError, ValueError):
+        return []
+
+
+def in_universe(symbols: list[str], universe_path: Path) -> list[str]:
+    """Giữ các mã thuộc rổ đã chốt. DB có thể chứa mã ngoài rổ (vd. DGC, HAH: rổ 49 mã chạy thử sáng 17/11)."""
+    u = set(load_universe(universe_path))
+    return [s for s in symbols if s in u] if u else list(symbols)
+
+
 # ------------------------------------------------------------------ tính & lưu spread theo ngày
-def quote_spread_by_day(quotes: pd.DataFrame) -> pd.DataFrame:
-    """[trading_date, spread_bps, n_obs] — trung bình theo thời gian, chỉ khớp lệnh liên tục."""
+def quote_spread_by_day(quotes: pd.DataFrame, board: str = "HOSE") -> pd.DataFrame:
+    """[trading_date, spread_bps, n_obs] — trung bình theo thời gian, chỉ khớp lệnh liên tục của sàn `board`."""
     q = add_spread_columns(quotes)
     if q.empty:
         return pd.DataFrame(columns=["trading_date", "spread_bps", "n_obs"])
-    q = q[continuous_mask(q["ts"])].sort_values("ts")
+    q = q[continuous_mask(q["ts"], board)].sort_values("ts")
     rows = []
     for d, g in q.groupby("trading_date"):
         w = (g["ts"].shift(-1) - g["ts"]).dt.total_seconds().fillna(0).clip(0, 600).to_numpy()
@@ -65,7 +84,7 @@ def update_spread_daily(storage: Storage, symbols: list[str], boards: dict[str, 
         if since:
             dates = [d for d in dates if str(d) >= since]
         for d in dates:
-            for _, r in quote_spread_by_day(storage.load_quotes(sym, d, d)).iterrows():
+            for _, r in quote_spread_by_day(storage.load_quotes(sym, d, d), boards.get(sym, "HOSE")).iterrows():
                 out.append({"symbol": sym, "trading_date": r["trading_date"], "source": "quote",
                             "spread_bps": r["spread_bps"], "n_obs": int(r["n_obs"])})
         est = daily_spread_estimates(storage.load_bars(sym), boards.get(sym, "HOSE"))
@@ -118,7 +137,7 @@ def _liquidity_values(storage: Storage, symbols: list[str]) -> pd.Series:
 def accuracy_table(pairs: pd.DataFrame) -> pd.DataFrame:
     """Sai số từng cách ước lượng so với spread thật (bps)."""
     rows = []
-    for col, name in (("est_bps", "Ước lượng dùng trong app = max(bước giá, A–R)"), ("tick_bps", "Chỉ 1 bước giá"),
+    for col, name in (("est_bps", "Ước lượng thô = max(bước giá, A–R)"), ("tick_bps", "Chỉ 1 bước giá"),
                       ("ar_bps", "Abdi–Ranaldo (2017)"), ("cs_bps", "Corwin–Schultz (2012)")):
         p = pairs.dropna(subset=[col])
         if p.empty:
@@ -135,9 +154,14 @@ def accuracy_table(pairs: pd.DataFrame) -> pd.DataFrame:
 
 @dataclass
 class SpreadCalibration:
+    """Bù CỘNG (bps) cho spread ước lượng theo nhóm thanh khoản: spread = ước lượng + offsets[nhóm].
+
+    File JSON cũ chỉ có `factors` (hệ số nhân) vẫn đọc được: khi không có `offsets`, dùng phép nhân như trước.
+    """
     thresholds: tuple[float, float] | None   # ngưỡng GTGD (VND) chia 3 nhóm thanh khoản
-    factors: dict[str, float]                 # nhóm → hệ số thật/ước lượng
+    offsets: dict[str, float]                 # nhóm → bù (bps) = median(thật − ước lượng)
     n_pairs: int
+    factors: dict[str, float] | None = None   # chỉ còn để đọc file hiệu chỉnh kiểu cũ
 
     def tier(self, adv_value: float) -> str:
         if self.thresholds is None or adv_value is None or np.isnan(adv_value):
@@ -145,39 +169,127 @@ class SpreadCalibration:
         lo, hi = self.thresholds
         return "cao" if adv_value >= hi else ("vừa" if adv_value >= lo else "thấp")
 
-    def factor(self, adv_value: float) -> float:
-        return self.factors.get(self.tier(adv_value), self.factors.get("tất cả", 1.0))
+    def offset(self, adv_value: float) -> float:
+        return self.offsets.get(self.tier(adv_value), self.offsets.get("tất cả", 0.0))
+
+    def apply(self, est_bps: float, adv_value: float, tick_bps: float | None = None) -> float:
+        """Spread đã hiệu chỉnh; không thấp hơn 1 bước giá (spread niêm yết không thể nhỏ hơn)."""
+        if est_bps is None or np.isnan(est_bps):
+            return float("nan")
+        if self.factors and not self.offsets:            # file cũ
+            f = self.factors.get(self.tier(adv_value), self.factors.get("tất cả", 1.0))
+            v = est_bps * f
+        else:
+            v = est_bps + self.offset(adv_value)
+        if tick_bps is not None and np.isfinite(tick_bps):
+            v = max(v, tick_bps)
+        return float(max(v, 0.0))
+
+    def describe(self, adv_value: float) -> str:
+        if self.factors and not self.offsets:
+            return f"×{self.factors.get(self.tier(adv_value), self.factors.get('tất cả', 1.0)):.2f}"
+        return f"{self.offset(adv_value):+.1f} bps"
 
     def to_json(self) -> str:
-        return json.dumps({"thresholds": self.thresholds, "factors": self.factors, "n_pairs": self.n_pairs},
-                          ensure_ascii=False, indent=2)
+        return json.dumps({"method": "additive", "thresholds": self.thresholds, "offsets": self.offsets,
+                           "n_pairs": self.n_pairs}, ensure_ascii=False, indent=2)
 
     @classmethod
     def load(cls, path: Path) -> "SpreadCalibration":
         try:
             d = json.loads(Path(path).read_text(encoding="utf-8"))
             th = tuple(d["thresholds"]) if d.get("thresholds") else None
-            return cls(th, {k: float(v) for k, v in d["factors"].items()}, int(d.get("n_pairs", 0)))
+            if "offsets" in d:
+                return cls(th, {k: float(v) for k, v in d["offsets"].items()}, int(d.get("n_pairs", 0)))
+            return cls(th, {}, int(d.get("n_pairs", 0)), {k: float(v) for k, v in d["factors"].items()})
         except (OSError, ValueError, KeyError):
-            return cls(None, {"tất cả": 1.0}, 0)
+            return cls(None, {"tất cả": 0.0}, 0)
 
 
-def fit_calibration(storage: Storage, symbols: list[str], pairs: pd.DataFrame | None = None,
-                    min_pairs: int = 5) -> SpreadCalibration:
-    pairs = paired_observations(storage) if pairs is None else pairs
-    liq = _liquidity_values(storage, symbols).dropna()
-    th = (float(liq.quantile(1 / 3)), float(liq.quantile(2 / 3))) if len(liq) >= 6 else None
-    cal = SpreadCalibration(th, {"tất cả": 1.0}, len(pairs))
-    if pairs.empty:
-        return cal
+def _tier_thresholds(liq: pd.Series) -> tuple[float, float] | None:
+    liq = liq.dropna()
+    return (float(liq.quantile(1 / 3)), float(liq.quantile(2 / 3))) if len(liq) >= 6 else None
+
+
+def _fit_offsets(pairs: pd.DataFrame, tiers: pd.Series, min_pairs: int = 5) -> dict[str, float]:
+    diff = pairs["real_bps"] - pairs["est_bps"]
+    out = {"tất cả": float(diff.median())} if len(diff) else {"tất cả": 0.0}
+    for t in TIERS:
+        d = diff[tiers == t]
+        if len(d) >= min_pairs:
+            out[t] = float(d.median())
+    return out
+
+
+def _fit_ratios(pairs: pd.DataFrame, tiers: pd.Series, min_pairs: int = 5) -> dict[str, float]:
     ratio = pairs["real_bps"] / pairs["est_bps"]
-    cal.factors["tất cả"] = float(ratio.median())
-    tiers = pairs["symbol"].map(lambda s: cal.tier(liq.get(s, np.nan)))
+    out = {"tất cả": float(ratio.median())} if len(ratio) else {"tất cả": 1.0}
     for t in TIERS:
         r = ratio[tiers == t]
         if len(r) >= min_pairs:
-            cal.factors[t] = float(r.median())
+            out[t] = float(r.median())
+    return out
+
+
+def fit_calibration(storage: Storage, symbols: list[str], pairs: pd.DataFrame | None = None,
+                    min_pairs: int = 5, liq: pd.Series | None = None) -> SpreadCalibration:
+    pairs = paired_observations(storage) if pairs is None else pairs
+    liq = _liquidity_values(storage, symbols) if liq is None else liq
+    cal = SpreadCalibration(_tier_thresholds(liq), {"tất cả": 0.0}, len(pairs))
+    if pairs.empty:
+        return cal
+    tiers = pairs["symbol"].map(lambda s: cal.tier(liq.get(s, np.nan)))
+    cal.offsets = _fit_offsets(pairs, tiers, min_pairs)
     return cal
+
+
+def out_of_sample_spread(pairs: pd.DataFrame, liq: pd.Series, min_train_days: int = 3,
+                         min_pairs: int = 5) -> pd.DataFrame:
+    """Kiểm định NGOÀI MẪU theo thời gian (expanding window): với mỗi ngày d, chỉ dùng các ngày trước d để
+    fit hiệu chỉnh rồi đo sai số trên ngày d. Gộp mọi ngày test.
+
+    So ba cách: ước lượng thô, thô + bù cộng (app dùng), thô × hệ số nhân (cách cũ, để đối chiếu).
+    Trả về [cách, nhóm, n, MAE bps, lệch TB bps] cho từng nhóm thanh khoản và 'tất cả'.
+    Lưu ý: nhóm thanh khoản gán theo GTGD 20 phiên gần nhất (đặc tính ổn định của mã, không dùng spread).
+    """
+    cols = ["cách", "nhóm", "n", "MAE bps", "lệch TB bps"]
+    if pairs is None or pairs.empty:
+        return pd.DataFrame(columns=cols)
+    th = _tier_thresholds(liq)
+    probe = SpreadCalibration(th, {}, 0)
+    p = pairs.copy()
+    p["tier"] = p["symbol"].map(lambda s: probe.tier(liq.get(s, np.nan)))
+    tick = p["tick_bps"] if "tick_bps" in p else pd.Series(np.nan, index=p.index)
+    p["tick"] = pd.to_numeric(tick, errors="coerce")
+    days = sorted(p["trading_date"].unique())
+    errs: list[pd.DataFrame] = []
+    for i in range(min_train_days, len(days)):
+        tr, te = p[p["trading_date"].isin(days[:i])], p[p["trading_date"] == days[i]]
+        off = SpreadCalibration(th, _fit_offsets(tr, tr["tier"], min_pairs), len(tr))
+        mul = SpreadCalibration(th, {}, len(tr), _fit_ratios(tr, tr["tier"], min_pairs))
+        # dùng đúng nhóm đã gán (không qua GTGD) để so sánh công bằng
+        add_pred = [max(e + off.offsets.get(t, off.offsets["tất cả"]), k if np.isfinite(k) else 0.0)
+                    for e, t, k in zip(te["est_bps"], te["tier"], te["tick"])]
+        mul_pred = [max(e * mul.factors.get(t, mul.factors["tất cả"]), k if np.isfinite(k) else 0.0)
+                    for e, t, k in zip(te["est_bps"], te["tier"], te["tick"])]
+        for name, pred in (("Ước lượng thô", te["est_bps"].to_numpy()),
+                           ("Thô + bù cộng theo nhóm (app dùng)", np.array(add_pred)),
+                           ("Thô × hệ số nhân theo nhóm (cách cũ)", np.array(mul_pred))):
+            errs.append(pd.DataFrame({"cách": name, "nhóm": te["tier"].to_numpy(),
+                                      "err": pred - te["real_bps"].to_numpy()}))
+    if not errs:
+        return pd.DataFrame(columns=cols)
+    e = pd.concat(errs, ignore_index=True)
+    rows = []
+    order = ["Ước lượng thô", "Thô + bù cộng theo nhóm (app dùng)", "Thô × hệ số nhân theo nhóm (cách cũ)"]
+    for name in order:
+        g = e[e["cách"] == name]
+        for t in ("tất cả",) + TIERS:
+            gg = g if t == "tất cả" else g[g["nhóm"] == t]
+            if len(gg):
+                rows.append({"cách": name, "nhóm": t, "n": len(gg), "MAE bps": float(gg["err"].abs().mean()),
+                             "lệch TB bps": float(gg["err"].mean())})
+    return pd.DataFrame(rows, columns=cols)
 
 
 # ------------------------------------------------------------------ chọn spread khi dùng
@@ -197,7 +309,8 @@ def choose_spread(storage: Storage, symbol: str, cal: SpreadCalibration, adv_val
         return SpreadChoice(v, "quote", f"sổ lệnh thật ({len(real)} phiên)", len(real))
     est = sd[sd["source"] == "est"].tail(EST_LOOKBACK_DAYS) if not sd.empty else sd
     if not est.empty and est["spread_bps"].notna().any():
-        f = cal.factor(adv_value)
-        v = float(est["spread_bps"].median()) * f
-        return SpreadChoice(v, "est", f"ước lượng từ nến ({len(est)} phiên, ×{f:.2f})", len(est))
+        ticks = pd.to_numeric(est["tick_bps"], errors="coerce").dropna() if "tick_bps" in est else pd.Series(dtype=float)
+        tick = float(ticks.median()) if len(ticks) else np.nan
+        v = cal.apply(float(est["spread_bps"].median()), adv_value, tick)
+        return SpreadChoice(v, "est", f"ước lượng từ nến ({len(est)} phiên, {cal.describe(adv_value)})", len(est))
     return SpreadChoice(float("nan"), "none", "chưa có dữ liệu", 0)

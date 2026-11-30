@@ -9,7 +9,8 @@ tím trần, xanh lơ sàn); giá trị giao dịch theo tỷ đồng. Giao di�
 from __future__ import annotations
 
 import sys
-from datetime import datetime
+import time
+from datetime import date as _date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -24,24 +25,31 @@ import streamlit as st  # noqa: E402
 
 from analytics.calibration import calibrate  # noqa: E402
 from analytics.evaluation import schedule_value_test, summarize_schedule_test, walk_forward_k  # noqa: E402
+from analytics.live import build_snapshot, fetch_prev_close_rest, fetch_session_bars_rest  # noqa: E402
 from analytics.metrics import compute_symbol_metrics, latest_book_cost, profile_for  # noqa: E402
 from analytics.ranking import cost_to_trade_table, spread_heatmap  # noqa: E402
-from analytics.spread_model import (SpreadCalibration, accuracy_table, load_boards,  # noqa: E402
-                                   paired_observations, refresh_spread_daily_if_stale)
+from analytics.spread_model import (SpreadCalibration, _liquidity_values, accuracy_table,  # noqa: E402
+                                   in_universe, load_boards, out_of_sample_spread, paired_observations,
+                                   refresh_spread_daily_if_stale)
+from data.live_feed import LiveFeed  # noqa: E402
+from data.status import collector_state  # noqa: E402
 from data.storage import Storage  # noqa: E402
 from finance.impact import DEFAULT_K, estimate_cost, liquidity_tier  # noqa: E402
-from finance.schedule import pov_schedule, recommend_horizon, required_participation, vwap_schedule  # noqa: E402
+from finance.schedule import (LOT, SESSION_END, build_horizon, horizon_schedule,  # noqa: E402
+                              participation_breaches, pov_schedule, recommend_horizon, required_participation,
+                              round_order_qty, sessions_needed, vwap_schedule)
 from finance.simulate import simulate_execution  # noqa: E402
 from finance.spread_estimators import tick_size  # noqa: E402
 from finance.volume_profile import session_bins  # noqa: E402
-from ssi_api.config import SPREAD_CAL_PATH, VN_TZ, get_settings  # noqa: E402
+from ssi_api.config import SPREAD_CAL_PATH, TOKEN_PATH, VN_TZ, get_settings  # noqa: E402
 
-st.set_page_config(page_title="TCA/VN, chi phí thực thi lệnh lớn", page_icon=":material/candlestick_chart:",
+st.set_page_config(page_title="Phân tích chi phí giao dịch Việt Nam", page_icon=":material/candlestick_chart:",
                    layout="wide", initial_sidebar_state="collapsed")
 
 # ================================================================ bảng màu (nền sáng, quy ước bảng giá VN)
 BG, SURF, RAISE, LINE, INK, MUTED = "#F2F4F6", "#FFFFFF", "#F6F8F9", "#DFE4E8", "#121A21", "#5E6B75"
-ACCENT = "#1E5BB8"                     # màu thao tác/biểu đồ (xanh dương đậm, tách biệt với xanh lơ "sàn")
+ACCENT = "#1E5BB8"
+NAVY = "#0D2E6E"                       # màu thương hiệu ở đầu trang (xanh navy kiểu các sở giao dịch)                     # màu thao tác/biểu đồ (xanh dương đậm, tách biệt với xanh lơ "sàn")
 UP, DOWN, REF, CEIL, FLOOR = "#0E9F6E", "#D93B4B", "#B7860B", "#8E44D9", "#0A93B8"
 GREEN, AMBER, RED = UP, REF, DOWN      # thang chi phí: rẻ / trung bình / đắt
 DOT = "#C3CBD1"
@@ -52,18 +60,21 @@ MODE = "light"
 
 st.markdown(f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
 .block-container {{ padding-top: 0.8rem; padding-bottom: 2rem; max-width: 1440px; }}
 [data-testid="stSidebar"], [data-testid="collapsedControl"] {{ display: none; }}
 [data-testid="stVerticalBlock"] {{ gap: 0.6rem; }}
 
 /* thanh trên cùng */
-.appbar {{ display:flex; align-items:center; justify-content:space-between; gap:16px; background:{SURF};
-          border:1px solid {LINE}; border-radius:6px; padding:9px 16px; margin-bottom:8px; }}
-.appbar .left {{ display:flex; align-items:center; gap:18px; }}
-.logo {{ font-family:{DISPLAY}; font-weight:700; font-size:19px; color:{INK}; letter-spacing:-0.02em; }}
-.logo span {{ color:{ACCENT}; }}
-.appbar .nav {{ font-size:13px; color:{MUTED}; padding-left:18px; border-left:1px solid {LINE}; }}
+.appbar {{ background:{SURF}; border:1px solid {LINE}; border-top:4px solid {NAVY}; border-radius:6px;
+          padding:16px 20px 14px 20px; margin-bottom:8px; text-align:center; }}
+.logo {{ font-family:{BODY}; font-weight:800; font-size:27px; line-height:1.2; color:{NAVY};
+        text-transform:uppercase; letter-spacing:0.01em; }}
+.appbar .abbr {{ font-family:{BODY}; font-weight:600; font-size:15px; margin-top:3px; color:{MUTED}; }}
+.appbar .abbr .b {{ color:{ACCENT}; }}
+.appbar .abbr .r {{ color:{DOWN}; }}
+.appbar .nav {{ font-size:13px; color:{MUTED}; margin-top:6px; }}
+@media (max-width: 900px) {{ .logo {{ font-size:21px; }} .appbar .abbr {{ font-size:13.5px; }} }}
 .appbar .right {{ display:flex; align-items:center; gap:14px; font-size:12.5px; color:{MUTED}; }}
 .appbar .right b {{ color:{INK}; font-weight:500; font-variant-numeric:tabular-nums; }}
 .pill {{ display:inline-flex; align-items:center; gap:7px; padding:3px 10px; border-radius:999px;
@@ -117,6 +128,10 @@ st.markdown(f"""
 .split-legend i {{ display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:6px; vertical-align:-1px; }}
 .note {{ font-size:13px; line-height:1.6; color:{INK}; padding:9px 12px; margin-top:10px; background:{RAISE};
         border-left:2px solid {ACCENT}; border-radius:0 4px 4px 0; }}
+.live-strip {{ font-size:12.5px; color:{MUTED}; background:{RAISE}; border:1px solid {LINE}; border-radius:4px;
+  padding:6px 10px; margin:6px 0 2px 0; line-height:1.5; }}
+.live-strip b {{ color:{INK}; font-weight:600; }}
+.live-strip.warn {{ border-color:{REF}66; background:#FBF6EA; }}
 .note.warn {{ border-left-color:{REF}; background:#FBF6EA; }}
 
 /* sổ lệnh */
@@ -191,11 +206,12 @@ def tier_color(rank_share: float) -> tuple[str, str]:
 
 
 # ================================================================ dữ liệu
+BOOK_FRESH_SECONDS = 120   # sổ lệnh cũ hơn ngưỡng này được gắn nhãn "ảnh chụp lịch sử"
 settings = get_settings()
 DB_PATH = settings.db_path
 if not DB_PATH.exists():
-    st.error("Chưa có dữ liệu. Điền `.env`, chạy `python scripts/fetch_history.py` (nến lịch sử) "
-             "rồi `python scripts/run_daily.py` trong giờ giao dịch.")
+    st.error("Chưa có dữ liệu. Chạy `python scripts/load_snapshot.py` để tải bộ dữ liệu SSI đã thu "
+             "(không cần tài khoản SSI), rồi mở lại trang này. Xem mục *Cài đặt* trong README.")
     st.stop()
 
 
@@ -212,16 +228,27 @@ def refresh_spreads(db_path: str, universe_path: str) -> int:
 
 
 @st.cache_data(ttl=1800, show_spinner="Đang tính chi phí cho cả rổ (lần đầu khoảng 20 giây)…")
-def basket_table(db_path: str, order_value: float, k: float, cal_json: str) -> pd.DataFrame:
+def basket_table(db_path: str, order_value: float, k: float, cal_json: str, universe_path: str) -> pd.DataFrame:
     stg = Storage(db_path)
-    return cost_to_trade_table(stg, stg.symbols(), order_value, k, SpreadCalibration.load(SPREAD_CAL_PATH))
+    return cost_to_trade_table(stg, in_universe(stg.symbols(), Path(universe_path)), order_value, k,
+                               SpreadCalibration.load(SPREAD_CAL_PATH))
 
 
 @st.cache_data(ttl=3600, show_spinner="Đang hiệu chuẩn k từ nến 1 phút…")
-def calibrated_k(db_path: str) -> tuple[float, int, float]:
+def calibrated_k(db_path: str, universe_path: str) -> tuple[float, int, float]:
     stg = Storage(db_path)
-    c, _ = calibrate(stg, stg.symbols())
+    c, _ = calibrate(stg, in_universe(stg.symbols(), Path(universe_path)))
     return float(c.k_ols), int(c.n_obs), float(c.r2)
+
+
+@st.cache_data(ttl=3600, show_spinner="Đang kiểm định spread ngoài mẫu…")
+def spread_oos(db_path: str, universe_path: str) -> pd.DataFrame:
+    stg = Storage(db_path)
+    syms = in_universe(stg.symbols(), Path(universe_path))
+    pairs = paired_observations(stg)
+    if pairs.empty:
+        return pd.DataFrame()
+    return out_of_sample_spread(pairs[pairs["symbol"].isin(syms)], _liquidity_values(stg, syms))
 
 
 storage = get_storage(str(DB_PATH))
@@ -231,7 +258,7 @@ except Exception as exc:  # noqa: BLE001
     st.warning(f"Chưa cập nhật được spread: {exc}")
 status = storage.status()
 spread_cal = SpreadCalibration.load(SPREAD_CAL_PATH)
-symbols = storage.symbols()
+symbols = in_universe(storage.symbols(), settings.universe_path)   # chỉ rổ đã chốt (124 mã)
 boards = load_boards(settings.universe_path)
 try:
     import json as _json
@@ -240,27 +267,105 @@ try:
 except (OSError, ValueError):
     universe_src = {}
 if not symbols:
-    st.error("Cơ sở dữ liệu chưa có mã nào. Chạy `python scripts/fetch_history.py`.")
+    st.error("Cơ sở dữ liệu chưa có mã nào. Chạy `python scripts/load_snapshot.py --force` để tải lại bộ dữ liệu.")
     st.stop()
 
 
+# ================================================================ kết nối realtime (REST SSI, không cần OTP)
+TZ = ZoneInfo(VN_TZ)
+
+
+@st.cache_resource(show_spinner=False)
+def ssi_auth():
+    from ssi_api.client import login  # noqa: PLC0415
+    return login(settings, token_path=TOKEN_PATH)          # dùng lại phiên đã lưu nếu còn hạn
+
+
+def fresh_auth():
+    from ssi_api.client import keep_fresh  # noqa: PLC0415
+    try:
+        auth = ssi_auth()
+        keep_fresh(auth, TOKEN_PATH)
+    except Exception:  # noqa: BLE001 — phiên đã lưu hỏng/hết hạn → đăng nhập lại (không OTP)
+        ssi_auth.clear()
+        auth = ssi_auth()
+    return auth
+
+
+@st.cache_data(ttl=30, show_spinner="Đang lấy dữ liệu phiên từ SSI…")
+def rest_bars(symbol: str, day_iso: str, lookback: int) -> pd.DataFrame:
+    return fetch_session_bars_rest(fresh_auth(), symbol, _date.fromisoformat(day_iso), lookback)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def rest_prev_close(symbol: str, session_date: str) -> float:
+    return fetch_prev_close_rest(fresh_auth(), symbol, session_date)
+
+
+_last_bar_day = storage._read("SELECT MAX(trading_date) AS d FROM bars_1m")["d"].iloc[0]
+
+
+def live_snapshot(symbol: str, board: str, as_of: pd.Timestamp):
+    """Luôn phân tích tại thời điểm hiện tại. Dữ liệu phiên: lấy từ SSI (phiên đang diễn ra, ngoài giờ là phiên gần
+    nhất); không có API key hoặc không kết nối được thì dùng phiên gần nhất đã lưu. Trả về (snapshot, lý do dự phòng).
+    Lịch sử (ADV, σ, hồ sơ KL, spread nền) chỉ gồm các phiên TRƯỚC phiên được dùng."""
+    reason = None
+    retry_at = st.session_state.get("ssi_retry_at")
+    if settings.has_credentials and retry_at is not None and datetime.now(TZ) < retry_at:
+        reason = st.session_state.get("ssi_reason", "không kết nối được SSI")   # vừa lỗi: chờ 60 giây rồi thử lại
+    elif settings.has_credentials:
+        try:
+            bars = rest_bars(symbol, as_of.date().isoformat(), 7)
+            if not bars.empty:
+                prev = rest_prev_close(symbol, str(bars["trading_date"].iloc[-1]))
+                return build_snapshot(symbol, board, as_of, bars, storage.load_bars(symbol), storage.load_daily(symbol),
+                                      storage.load_spread_daily(symbol), spread_cal, "ssi", prev), None
+            reason = "SSI không trả về nến 1 phút"
+        except Exception as exc:  # noqa: BLE001
+            reason = f"không kết nối được SSI: {exc}"
+            st.session_state["ssi_retry_at"] = datetime.now(TZ) + pd.Timedelta(seconds=60)
+            st.session_state["ssi_reason"] = reason
+    else:
+        reason = "chưa có SSI_API_KEY và SSI_API_SECRET trong .env"
+    d = str(_last_bar_day) if _last_bar_day else None
+    bars = storage.load_bars(symbol, d, d) if d else pd.DataFrame()
+    if bars.empty:
+        raise RuntimeError(f"{reason}; bộ dữ liệu cũng chưa có nến 1 phút của {symbol}")
+    return build_snapshot(symbol, board, as_of, bars, storage.load_bars(symbol), storage.load_daily(symbol),
+                          storage.load_spread_daily(symbol), spread_cal, "db", None), reason
+
+
+
+LIVE_REFRESH_S = 3      # giây giữa hai lần cập nhật thanh giá và sổ lệnh từ WebSocket
+
+
+@st.cache_resource(show_spinner=False)
+def live_feed(version: int = 2):        # đổi version khi sửa LiveFeed để không dùng lại đối tượng cũ trong cache
+    """Một kết nối WebSocket dùng chung cho mọi phiên trình duyệt (đăng nhập không OTP, cùng phiên với REST)."""
+    from ssi_api.client import _sdk  # noqa: PLC0415
+    feed = LiveFeed(lambda: _sdk().Stream(fresh_auth()).streaming)
+    feed.start()
+    return feed
+
+
+feed = live_feed() if settings.has_credentials else None
+if feed is not None:
+    feed.ensure_alive()
+today_iso = datetime.now(TZ).date().isoformat()
+
 # ================================================================ thanh trên cùng: tên sản phẩm, rổ, trạng thái dữ liệu
 now = datetime.now(ZoneInfo(VN_TZ))
-lg = status["log"]
-hb = lg[lg["event"].isin(["heartbeat", "start", "connection"])] if not lg.empty else lg
-if not hb.empty and (now - pd.to_datetime(hb["ts"].iloc[0])).total_seconds() < 180:
-    live_dot, live_txt = UP, "Đang nhận dữ liệu realtime"
-elif not hb.empty:
-    live_dot, live_txt = MUTED, f"Bộ thu dừng lúc {pd.to_datetime(hb['ts'].iloc[0]):%H:%M %d/%m}"
-else:
-    live_dot, live_txt = MUTED, "Chưa chạy bộ thu realtime"
+try:
+    _state, live_txt = collector_state(status, now)
+except (ValueError, TypeError, KeyError):          # nhật ký lạ không được làm hỏng trang
+    _state, live_txt = "none", "Không đọc được trạng thái bộ thu"
+live_dot = {"live": UP, "idle": REF, "failed": DOWN}.get(_state, MUTED)
 last_q = status["quotes"]["last_ts"] or ""
 st.markdown(f"""
 <div class="appbar">
-  <div class="left"><span class="logo">TCA<span>/</span>VN</span>
-    <span class="nav">Ước lượng chi phí và lịch chia lệnh cho lệnh lớn, cổ phiếu HOSE và HNX</span></div>
-  <div class="right">{f'Sổ lệnh mới nhất <b>{last_q[11:19]} {last_q[8:10]}/{last_q[5:7]}</b>' if last_q else ''}
-    <span class="pill"><i style="background:{live_dot}"></i>{live_txt}</span></div>
+  <div class="logo">Phân tích chi phí giao dịch Việt Nam</div>
+  <div class="abbr">(<span class="b">TCA</span><span class="r">-VN</span> – <span class="b">Transaction Cost Analysis</span> <span class="r">Vietnam</span>)</div>
+  <div class="nav">Ước lượng chi phí và lịch chia lệnh cho lệnh lớn, cổ phiếu sàn HOSE và HNX</div>
 </div>""", unsafe_allow_html=True)
 
 # ================================================================ lựa chọn mã (phiếu lệnh) — cần trước dòng thông tin mã
@@ -280,20 +385,33 @@ with c_ticket:
                                    format="%.1f")
         order_value = order_bn * 1e9
         bins = session_bins() + ["15:00"]
-        start_bin, end_bin = st.select_slider("Khung giờ thực thi", options=bins, value=("09:00", "15:00"))
+        live_on, replay = True, False        # luôn kết hợp dữ liệu realtime, luôn phân tích tại thời điểm hiện tại
+        as_of = pd.Timestamp(datetime.now(TZ)).floor("s")
+        start_bin, end_bin = "09:00", "15:00"
+        custom_win = st.toggle("Tự chọn khung thời gian", value=False, key="custom_win",
+                               help="Tắt: tính từ thời điểm phân tích tới hết phiên, nếu không kịp với giới hạn tham "
+                                    "gia thì tự kéo sang các phiên sau (tối đa 5). Bật: tự chọn giờ bắt đầu, giờ kết "
+                                    "thúc và số phiên.")
+        if custom_win:
+            c1, c2, c3 = st.columns([1, 1, 0.9])
+            w_start = c1.selectbox("Từ", session_bins(), index=session_bins().index("13:00"), key="w_start")
+            w_end = c2.selectbox("Đến", bins[1:], index=len(bins) - 2, key="w_end")
+            n_sess = int(c3.number_input("Số phiên", min_value=1, max_value=5, value=1, step=1, key="n_sess"))
         participation = st.slider("Tối đa % khối lượng thị trường mỗi 15 phút", 5, 50, 20, 5,
                                   help="Giới hạn tham gia (POV): mỗi lệnh con không vượt tỷ lệ này so với khối lượng "
                                        "khớp của thị trường trong cùng khung 15 phút.") / 100
-        use_cal = st.toggle("Dùng hệ số k hiệu chuẩn", value=False,
-                            help="Mặc định k = 0,6 theo tài liệu. Bật để dùng k ước lượng từ nến 1 phút của rổ mã.")
+        use_cal = st.toggle("Dùng hệ số k hiệu chuẩn (proxy)", value=False,
+                            help="Mặc định k = 0,6 theo tài liệu. Bật để dùng k hồi quy |lợi suất 15 phút| theo khối lượng "
+                                 "toàn thị trường từ nến 1 phút. Đây là proxy (quan hệ biến động–khối lượng), không phải "
+                                 "tác động đo trực tiếp từ lệnh thật của một nhà đầu tư.")
 
 k, k_note = DEFAULT_K, "k = 0,6 theo tài liệu"
 if use_cal:
     try:
-        k_cal, n_obs, r2 = calibrated_k(str(DB_PATH))
+        k_cal, n_obs, r2 = calibrated_k(str(DB_PATH), str(settings.universe_path))
         if np.isfinite(k_cal) and k_cal > 0:
             k = float(np.clip(k_cal, 0.1, 3.0))
-            k_note = f"k = {vn(k, 2)} hiệu chuẩn trên {vn(n_obs)} quan sát (R² {vn(r2, 2)})"
+            k_note = f"k = {vn(k, 2)} hiệu chuẩn proxy trên {vn(n_obs)} quan sát (R² {vn(r2, 2)})"
     except Exception as exc:  # noqa: BLE001
         k_note = f"không hiệu chuẩn được ({exc}), dùng k = 0,6"
 
@@ -303,16 +421,67 @@ except Exception as exc:  # noqa: BLE001
     st.error(f"Không tính được chỉ số cho {symbol}: {exc}")
     st.stop()
 if not m.last_price or np.isnan(m.adv) or m.adv <= 0:
-    st.error(f"{symbol} chưa đủ dữ liệu ngày để tính khối lượng bình quân. Chạy `python scripts/fetch_history.py`.")
+    st.error(f"{symbol} chưa đủ dữ liệu ngày để tính khối lượng bình quân trong bộ dữ liệu hiện có.")
     st.stop()
 
 board = boards.get(symbol, "HOSE")
-qty = order_value / m.last_price
-est = estimate_cost(qty, m.adv, m.sigma_daily, m.half_spread_bps, k)
+snap, live_err, live_fallback = None, None, None
+if live_on:
+    try:
+        snap, live_fallback = live_snapshot(symbol, board, as_of)
+        if not (snap.adv and np.isfinite(snap.adv) and snap.last_price and np.isfinite(snap.last_price)):
+            raise RuntimeError("chưa đủ dữ liệu lịch sử trước phiên này")
+    except Exception as exc:  # noqa: BLE001 — mất kết nối/thiếu dữ liệu → quay về dữ liệu đã lưu, báo rõ
+        snap, live_err = None, str(exc)
+if feed is not None:
+    feed.watch(symbol)                                                  # đăng ký realtime cho mã đang xem
+_lt = feed.trade(symbol, today_iso) if feed is not None else None      # lệnh khớp mới nhất qua WebSocket
+px = _lt["last_price"] if _lt else (snap.last_price if snap is not None else m.last_price)
+qty = round_order_qty(order_value / px)   # Q chuẩn hóa MỘT lần (bội số lô 100), dùng chung mọi nơi
+if snap is not None:
+    est = estimate_cost(qty, snap.adv_live, snap.sigma_live, snap.half_spread_bps, k)
+else:
+    est = estimate_cost(qty, m.adv, m.sigma_daily, m.half_spread_bps, k)
 rec_start, rec_end, rec_text = recommend_horizon(est.participation_of_adv)
 rec_sentence = (f"Lệnh này {rec_text}" if rec_text.startswith("cần") else
                 "Chưa đủ dữ liệu để gợi ý khung giờ" if rec_text == "không xác định" else f"Nên {rec_text}")
-basket = basket_table(str(DB_PATH), order_value, k, spread_cal.to_json())
+rec_window = f"{rec_start}–{rec_end}"
+
+# Kế hoạch thực thi từ thời điểm phân tích: phiên này (thanh khoản điều chỉnh theo hôm nay) + các phiên sau
+plan = None
+if snap is not None and not snap.profile.empty:
+    scale = 1.0 if snap.next_session else snap.volume_ratio
+    s0, frac = snap.start_bin, snap.start_fraction
+    if custom_win:
+        if snap.next_session or w_start > s0:
+            s0, frac = w_start, 1.0
+        n_plan, e_plan = n_sess, w_end
+        if n_plan == 1 and e_plan <= s0:
+            e_plan = SESSION_END
+    else:
+        n_plan = sessions_needed(qty, snap.profile, s0, participation, frac, scale)
+        e_plan = SESSION_END
+    hz = horizon_schedule(qty, build_horizon(snap.profile, s0, e_plan, n_plan, frac, scale), participation)
+    tot = float(hz["expected_volume"].sum()) if not hz.empty else 0.0
+    plan = {"start": s0, "end": e_plan, "n": n_plan, "h": hz, "req": qty / tot if tot > 0 else float("inf"),
+            "left": float(hz["pov_remaining"].iloc[-1]) if not hz.empty else qty}
+    sess0 = "phiên kế tiếp" if snap.next_session else "phiên này"
+    end_txt = "hết phiên" if plan["end"] == SESSION_END else plan["end"]
+    if plan["left"] > 0:
+        rec_sentence = (f"Với giới hạn {vn(participation * 100)}% mỗi khung, {plan['n']} phiên vẫn còn khoảng "
+                        f"{vn(plan['left'])} cổ phiếu chưa thực hiện; nên kéo dài thêm hoặc giao dịch thỏa thuận")
+    elif custom_win:
+        rec_sentence = (f"Theo khung đã chọn ({plan['n']} phiên, từ {s0} {sess0} đến {end_txt} "
+                        f"{'phiên cuối' if plan['n'] > 1 else ''}), cần chiếm khoảng {vn(plan['req'] * 100, 1)}% "
+                        "khối lượng thị trường").replace("  ", " ").replace(" )", ")")
+    elif plan["n"] == 1:
+        rec_sentence = f"Thực hiện từ {s0} {sess0} đến {end_txt}, chiếm khoảng {vn(plan['req'] * 100, 1)}% khối lượng thị trường"
+    else:
+        rec_sentence = (f"Nên chia {plan['n']} phiên, bắt đầu {s0} {sess0}, chiếm khoảng "
+                        f"{vn(plan['req'] * 100, 1)}% khối lượng thị trường")
+    rec_window = (f"{s0}–{'14:45' if plan['end'] == SESSION_END else plan['end']}" if plan["n"] == 1
+                  else f"{plan['n']} phiên từ {s0}")
+basket = basket_table(str(DB_PATH), order_value, k, spread_cal.to_json(), str(settings.universe_path))
 ranked = (basket.dropna(subset=["total_cost_bps"]).reset_index(drop=True)
           if "total_cost_bps" in basket else pd.DataFrame())
 pos = ranked.index[ranked["symbol"] == symbol] if not ranked.empty else []
@@ -322,9 +491,19 @@ color, tier_label = tier_color(rank_share)
 # giá tham chiếu = giá đóng cửa phiên trước phiên của giá hiện tại; trần/sàn theo biên độ sàn
 daily = storage.load_daily(symbol)
 book = storage.load_latest_quote(symbol)
+if feed is not None:                                   # sổ lệnh realtime qua WebSocket nếu đã có trong phiên hôm nay
+    _lq = feed.quote_frame(symbol, today_iso)
+    if not _lq.empty:
+        book = _lq
+if snap is not None and replay and snap.source == "db":     # phát lại phiên đã lưu: sổ lệnh tại đúng thời điểm đó
+    _bk = storage.load_quote_at(symbol, as_of.isoformat())
+    if not _bk.empty and str(_bk["trading_date"].iloc[0]) == snap.session_date:
+        book = _bk
 cur_date = str(book["trading_date"].iloc[0]) if not book.empty else (str(daily["trading_date"].iloc[-1]) if not daily.empty else "")
 prev = daily[daily["trading_date"].astype(str) < cur_date] if cur_date else daily.iloc[:-1]
 ref = float(prev["close"].iloc[-1]) if not prev.empty else float("nan")
+if snap is not None and np.isfinite(snap.ref_price):
+    ref = snap.ref_price                  # giá đóng cửa phiên liền trước phiên đang phân tích
 band = 0.10 if "HNX" in board.upper() else 0.07
 tk = tick_size(ref, board) if np.isfinite(ref) else 10.0
 ceil_px = np.floor(ref * (1 + band) / tk) * tk if np.isfinite(ref) else float("nan")
@@ -346,38 +525,91 @@ def kd(p: float) -> str:
     return vn(p / 1000, 2) if p is not None and np.isfinite(p) else "—"
 
 
-chg = m.last_price - ref if np.isfinite(ref) else float("nan")
+chg = px - ref if np.isfinite(ref) else float("nan")
 chg_pct = chg / ref * 100 if np.isfinite(ref) and ref else float("nan")
 sp_src = {"quote": f"sổ lệnh {m.n_quote_days} phiên", "est": "ước lượng từ nến"}.get(m.spread_source, "chưa có")
 
-symbar_slot.markdown(f"""
+if snap is not None:
+    _t = pd.Timestamp(snap.last_bar).tz_convert(TZ) + pd.Timedelta(minutes=1) if snap.last_bar else None
+    _when = f"{_t:%H:%M} {_t:%d/%m}" if _t is not None else f"{pd.Timestamp(snap.session_date):%d/%m}"
+    if snap.n_bars == 0 and snap.phase in ("pre", "open"):
+        live_tag = (f'<span class="tagx" style="color:{UP};border-color:{UP}55">Phiên {pd.Timestamp(snap.session_date):%d/%m}'
+                    f' · chờ khớp lệnh liên tục</span>')
+    elif snap.source == "ssi" and snap.phase == "open":
+        live_tag = f'<span class="tagx" style="color:{UP};border-color:{UP}55">Realtime {_when}</span>'
+    elif snap.source == "ssi":
+        live_tag = f'<span class="tagx" style="color:{ACCENT};border-color:{ACCENT}55">Ngoài giờ giao dịch · dữ liệu tới {_when}</span>'
+    else:
+        live_tag = f'<span class="tagx" style="color:{REF};border-color:{REF}66">Chưa kết nối SSI · dữ liệu đã lưu tới {_when}</span>'
+elif live_on:
+    live_tag = f'<span class="tagx" style="color:{DOWN};border-color:{DOWN}55">Không có dữ liệu realtime</span>'
+else:
+    live_tag = (f'<span class="tagx">Dữ liệu đã lưu tới {pd.Timestamp(str(_last_bar_day)):%d/%m}</span>'
+                if _last_bar_day else "")
+@st.fragment(run_every=LIVE_REFRESH_S if feed is not None else None)
+def symbar_view():
+    """Thanh thông tin mã; có WebSocket thì giá và nhãn thời gian tự cập nhật vài giây một lần."""
+    p, tag = px, live_tag
+    if feed is not None:
+        t = feed.trade(symbol, datetime.now(TZ).date().isoformat())
+        if feed.is_fresh(t):
+            p = t["last_price"]
+            tag = (f'<span class="tagx" style="color:{UP};border-color:{UP}55">'
+                   f'Realtime {pd.Timestamp(t["ts"]).tz_convert(TZ):%H:%M:%S}</span>')
+    c = p - ref if np.isfinite(ref) else float("nan")
+    cp = c / ref * 100 if np.isfinite(ref) and ref else float("nan")
+    st.markdown(f"""
 <div class="symbar">
   <div class="sym"><span class="code">{symbol}</span><span class="tagx">{board}</span>
-    <span class="tagx">{universe_src.get(symbol, '')}</span></div>
-  <div class="px"><span class="p" style="color:{px_color(m.last_price)}">{kd(m.last_price)}</span>
-    <span class="c" style="color:{px_color(m.last_price)}">{'+' if chg > 0 else ''}{kd(chg)} ({'+' if chg_pct > 0 else ''}{vn(chg_pct, 2)}%)</span></div>
+    <span class="tagx">{universe_src.get(symbol, '')}</span>{tag}</div>
+  <div class="px"><span class="p" style="color:{px_color(p)}">{kd(p)}</span>
+    <span class="c" style="color:{px_color(p)}">{'+' if c > 0 else ''}{kd(c)} ({'+' if cp > 0 else ''}{vn(cp, 2)}%)</span></div>
   <div class="kv">
     <div>Tham chiếu<b style="color:{REF}">{kd(ref)}</b></div>
     <div>Trần<b style="color:{CEIL}">{kd(ceil_px)}</b></div>
     <div>Sàn<b style="color:{FLOOR}">{kd(floor_px)}</b></div>
     <div>KL bình quân<b>{vn(m.adv)}</b></div>
     <div>GTGD bình quân<b>{vn(m.adv_value / 1e9, 1)} tỷ</b></div>
-    <div>Biến động ngày<b>{vn(m.sigma_daily * 100, 2)}%</b></div>
-    <div>Spread<b>{vn(m.spread_bps, 1)} bps</b></div>
+    {f'<div>KL hôm nay<b>{vn(snap.volume_ratio_raw, 2)}×</b></div>' if snap is not None and np.isfinite(snap.volume_ratio_raw) else ''}
+    <div>Biến động ngày<b>{vn((snap.sigma_live if snap is not None else m.sigma_daily) * 100, 2)}%</b></div>
+    <div>Spread<b>{vn(snap.spread_live_bps if snap is not None else m.spread_bps, 1)} bps</b></div>
   </div>
 </div>""", unsafe_allow_html=True)
+
+
+with symbar_slot.container():
+    symbar_view()
 
 # ================================================================ cột giữa: chi phí ước tính
 with c_cost:
     with st.container(border=True, key="p_cost"):
         panel_head("Chi phí ước tính", f"{k_note}, spread {sp_src}")
         rank_txt = f"Rẻ thứ {pos[0] + 1}/{len(ranked)} mã trong rổ" if len(pos) else ""
+        if snap is not None:
+            src_txt = "SSI" if snap.source == "ssi" else "phiên gần nhất đã lưu"
+            head = (f'Chưa lấy được dữ liệu từ SSI ({live_fallback}), đang dùng phiên gần nhất đã lưu. '
+                    if live_fallback else "")
+            if snap.n_bars == 0:
+                body = (f'Phiên {pd.Timestamp(snap.session_date):%d/%m} chưa có nến 1 phút nào (chưa tới giờ hoặc đang khớp '
+                        'lệnh định kỳ mở cửa): giá tham chiếu là giá đóng cửa phiên trước; thanh khoản, biến động, spread '
+                        'chưa điều chỉnh theo hôm nay. Tải lại trang sau 9:15 để có dữ liệu trong phiên.')
+            else:
+                body = (f'Phiên {pd.Timestamp(snap.session_date):%d/%m} ({src_txt}), {snap.n_bars} nến 1 phút tới thời điểm '
+                        f'phân tích: khối lượng <b>{vn(snap.volume_ratio_raw, 2)}×</b> bình thường cùng giờ'
+                        f' (dùng {vn(snap.volume_ratio, 2)}×), biến động <b>×{vn(snap.sigma_ratio, 2)}</b>, '
+                        f'spread <b>×{vn(snap.spread_ratio, 2)}</b> so với {snap.spread_base_label}.')
+            live_strip = f'<div class="live-strip{" warn" if live_fallback else ""}">{head}{body}</div>'
+        elif live_on:
+            live_strip = (f'<div class="live-strip warn">Không lấy được dữ liệu realtime ({live_err}). '
+                          'Đang tính bằng dữ liệu đã lưu.</div>')
+        else:
+            live_strip = ""
         st.markdown(f"""
 <div class="order-line"><b style="color:{UP if side_key == 'buy' else DOWN}">{side}</b> <b>{symbol}</b> {vn(order_bn, 1)} tỷ đồng,
-  khoảng {vn(round(qty, -2))} cổ phiếu ở giá {kd(m.last_price)}</div>
+  tức {vn(qty)} cổ phiếu ({vn(qty / LOT)} lô) ở giá {kd(px)}</div>{live_strip}
 <div class="cost">
   <div><div class="num" style="color:{color}">{vn(est.total_bps, 1)}<small>bps</small></div>
-    <div class="vnd">tương đương {money(est.total_value_cost(m.last_price))} chi phí ẩn</div></div>
+    <div class="vnd">tương đương {money(est.total_value_cost(px))} chi phí ẩn</div></div>
   <div><span class="chip" style="background:{color}1A;color:{color}">{tier_label}</span>
     <div class="rank">{rank_txt}</div></div>
 </div>""", unsafe_allow_html=True)
@@ -391,8 +623,8 @@ with c_cost:
 <div class="grid4">
   <div><b>{vn(est.participation_of_adv * 100, 2)}%</b>Lệnh / KL ngày</div>
   <div><b>{liquidity_tier(est.participation_of_adv).split(' (')[0].capitalize()}</b>Quy mô lệnh</div>
-  <div><b>{rec_start}–{rec_end}</b>Khung giờ gợi ý</div>
-  <div><b>{vn(round(qty, -2))}</b>Cổ phiếu cần khớp</div>
+  <div><b>{rec_window}</b>Khung giờ gợi ý</div>
+  <div><b>{vn(qty)}</b>Cổ phiếu cần khớp</div>
 </div>""", unsafe_allow_html=True)
 
         if not ranked.empty:
@@ -417,48 +649,85 @@ with c_cost:
                                         font=dict(size=11, color=MUTED), standoff=12))
             st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
-        bk = latest_book_cost(storage, symbol, side_key, qty)
+        bk = latest_book_cost(storage, symbol, side_key, qty, quote=book if not book.empty else None)
         warn = bk is not None and bk["result"].unfilled_qty > 0
-        st.markdown(f'<div class="note{" warn" if warn else ""}"><b>{rec_sentence}</b> ({rec_start}–{rec_end}).'
+        st.markdown(f'<div class="note{" warn" if warn or (plan and plan["left"] > 0) else ""}"><b>{rec_sentence}</b>'
+                    + ('.' if plan else f' ({rec_window}).')
                     + (' Sổ lệnh đang hiển thị không đủ cho cả lệnh; nên chia lệnh theo lịch ở tab bên dưới.' if warn else '')
                     + '</div>', unsafe_allow_html=True)
+        # Không tự tải lại cả trang (gây giật, mất chỗ đang xem): giá và sổ lệnh tự cập nhật ở các ô riêng,
+        # còn chi phí và lịch chia lệnh tính lại khi người dùng đổi thông số hoặc bấm nút này.
+        if feed is not None:
+            c_note, c_btn = st.columns([3, 1.1], vertical_alignment="center")
+            c_note.markdown(f'<div class="sub">Chi phí và lịch chia lệnh tính lúc {datetime.now(TZ):%H:%M:%S} '
+                            f'theo giá {kd(px)}. Giá và sổ lệnh vẫn tự cập nhật.</div>', unsafe_allow_html=True)
+            c_btn.button("Tính lại", key="recalc", icon=":material/refresh:", width="stretch",
+                         help="Tính lại chi phí và lịch chia lệnh với giá, sổ lệnh và nến 1 phút mới nhất.")
 
 # ================================================================ cột phải: sổ lệnh 3 mức giá + khớp ngay
-with c_book:
-    with st.container(border=True, key="p_book"):
-        bts = f"{pd.to_datetime(book['ts'].iloc[0]):%H:%M:%S %d/%m}" if not book.empty else ""
-        panel_head("Sổ lệnh", bts or "chưa có dữ liệu")
-        if book.empty:
-            st.markdown('<div class="sub">Mã này chưa có sổ lệnh. Dữ liệu sẽ có sau phiên thu realtime đầu tiên.</div>',
-                        unsafe_allow_html=True)
-        else:
-            r0 = book.iloc[0]
-            levels = [i for i in range(1, 11) if f"bid_px{i}" in book and (pd.notna(r0.get(f"bid_px{i}")) or pd.notna(r0.get(f"ask_px{i}")))][:5]
-            vols = [float(r0.get(f"{s}_vol{i}") or 0) for i in levels for s in ("bid", "ask")]
-            vmax = max(vols) if vols and max(vols) > 0 else 1
-            rows = ""
-            for i in levels:
-                bp, bv = r0.get(f"bid_px{i}"), r0.get(f"bid_vol{i}")
-                ap, av = r0.get(f"ask_px{i}"), r0.get(f"ask_vol{i}")
-                bw = (float(bv or 0) / vmax) * 100
-                aw = (float(av or 0) / vmax) * 100
-                rows += (f'<tr><td class="bidv" style="--w:{bw:.0f}%">{vn(bv) if pd.notna(bv) else ""}</td>'
-                         f'<td class="p" style="color:{px_color(bp)}">{kd(bp) if pd.notna(bp) else ""}</td>'
-                         f'<td class="p" style="color:{px_color(ap)}">{kd(ap) if pd.notna(ap) else ""}</td>'
-                         f'<td class="askv" style="--w:{aw:.0f}%">{vn(av) if pd.notna(av) else ""}</td></tr>')
-            st.markdown(f'<table class="book"><tr><th>KL mua</th><th>Giá mua</th><th>Giá bán</th><th>KL bán</th></tr>'
-                        f'{rows}</table>', unsafe_allow_html=True)
-            if bk is not None:
-                r = bk["result"]
-                st.markdown(f"""
-<div class="sub" style="margin-top:14px"><b style="color:{INK}">Nếu {side.lower()} ngay toàn bộ lệnh</b></div>
+@st.fragment(run_every=LIVE_REFRESH_S if feed is not None else None)
+def book_view(stored: pd.DataFrame):
+    """Sổ lệnh 3 mức giá + khớp ngay; có WebSocket thì tự cập nhật vài giây một lần."""
+    book = stored
+    if feed is not None:
+        lq = feed.quote_frame(symbol, datetime.now(TZ).date().isoformat())
+        if lq.empty and feed.is_fresh(feed.quote(symbol)):
+            lq = feed.quote_frame(symbol)
+        if not lq.empty:
+            book = lq
+    bk = latest_book_cost(storage, symbol, side_key, qty, quote=book if not book.empty else None)
+    if feed is not None:      # trạng thái kết nối realtime (yêu cầu của đề: hiển thị trạng thái kết nối dữ liệu)
+        _kinds, _bad = getattr(feed, "n_by_kind", {}), getattr(feed, "n_bad", {})
+        age = f", tin gần nhất {time.time() - feed.last_msg_at:.0f} giây trước" if feed.last_msg_at else ""
+        st.markdown(f'<div class="sub" style="margin:-4px 0 6px 0">Kết nối realtime: '
+                    f'<b style="color:{UP if feed.state == "connected" else DOWN}">'
+                    f'{"đang kết nối" if feed.state == "connected" else "lỗi" if feed.state == "failed" else feed.state}</b>'
+                    f' · {_kinds.get("quote", 0):,} tin sổ lệnh, {_kinds.get("trade", 0):,} tin khớp lệnh'
+                    f'{age}'.replace(",", ".")
+                    + (f' · bỏ qua {sum(_bad.values())} tin không đọc được: {getattr(feed, "last_bad", "")}'
+                       if sum(_bad.values()) else '')
+                    + (f' · {feed.error}' if feed.error else '') + '</div>', unsafe_allow_html=True)
+    book_ts = pd.to_datetime(book["ts"].iloc[0]) if not book.empty else None
+    bts = f"{book_ts:%H:%M:%S %d/%m}" if book_ts is not None else ""
+    # Sổ lệnh cũ hơn 2 phút (thị trường đóng cửa, bộ thu dừng hoặc đang xem bộ dữ liệu phát hành) → ảnh chụp lịch sử
+    book_stale = book_ts is not None and (datetime.now(TZ) - book_ts).total_seconds() > BOOK_FRESH_SECONDS
+    panel_head("Sổ lệnh", (f"ảnh chụp lịch sử lúc {bts}" if book_stale else f"realtime lúc {bts}") if bts else "chưa có dữ liệu")
+    if book.empty:
+        st.markdown('<div class="sub">Mã này chưa có sổ lệnh. Dữ liệu sẽ có sau phiên thu realtime đầu tiên.</div>',
+                    unsafe_allow_html=True)
+    else:
+        r0 = book.iloc[0]
+        levels = [i for i in range(1, 11) if f"bid_px{i}" in book and (pd.notna(r0.get(f"bid_px{i}")) or pd.notna(r0.get(f"ask_px{i}")))][:5]
+        vols = [float(r0.get(f"{s}_vol{i}") or 0) for i in levels for s in ("bid", "ask")]
+        vmax = max(vols) if vols and max(vols) > 0 else 1
+        rows = ""
+        for i in levels:
+            bp, bv = r0.get(f"bid_px{i}"), r0.get(f"bid_vol{i}")
+            ap, av = r0.get(f"ask_px{i}"), r0.get(f"ask_vol{i}")
+            bw = (float(bv or 0) / vmax) * 100
+            aw = (float(av or 0) / vmax) * 100
+            rows += (f'<tr><td class="bidv" style="--w:{bw:.0f}%">{vn(bv) if pd.notna(bv) else ""}</td>'
+                     f'<td class="p" style="color:{px_color(bp)}">{kd(bp) if pd.notna(bp) else ""}</td>'
+                     f'<td class="p" style="color:{px_color(ap)}">{kd(ap) if pd.notna(ap) else ""}</td>'
+                     f'<td class="askv" style="--w:{aw:.0f}%">{vn(av) if pd.notna(av) else ""}</td></tr>')
+        st.markdown(f'<table class="book"><tr><th>KL mua</th><th>Giá mua</th><th>Giá bán</th><th>KL bán</th></tr>'
+                    f'{rows}</table>', unsafe_allow_html=True)
+        if bk is not None:
+            r = bk["result"]
+            st.markdown(f"""
+<div class="sub" style="margin-top:14px"><b style="color:{INK}">{f'Nếu {side.lower()} toàn bộ lệnh vào sổ lệnh lúc {bts}' if book_stale else f'Nếu {side.lower()} ngay toàn bộ lệnh'}</b></div>
 <div class="kvl">
   <span>Khớp được</span><b>{vn(r.fill_ratio * 100)}%</b>
   <span>Giá bình quân</span><b>{kd(r.avg_price)}</b>
   <span>Lệch so với giá giữa</span><b style="color:{DOWN if r.cost_bps > 0 else INK}">{bps(r.cost_bps)}</b>
   <span>Còn thiếu</span><b>{vn(r.unfilled_qty)} cp</b>
 </div>
-<div class="sub">Giá theo nghìn đồng. HOSE công bố 3 mức giá mỗi bên, HNX nhiều hơn.</div>""", unsafe_allow_html=True)
+<div class="sub">Giá theo nghìn đồng. HOSE công bố 3 mức giá mỗi bên, HNX nhiều hơn.{' Đây là sổ lệnh đã lưu, không phải giá hiện tại; thanh khoản lúc bạn đặt lệnh có thể khác.' if book_stale else ''}</div>""", unsafe_allow_html=True)
+
+
+with c_book:
+    with st.container(border=True, key="p_book"):
+        book_view(book)
 
 profile = profile_for(storage, symbol)
 sched = pd.DataFrame()
@@ -468,12 +737,84 @@ with st.container(border=True, key="p_tabs"):
         "Lịch chia lệnh", "Thanh khoản trong ngày", f"So sánh {len(ranked) if not ranked.empty else len(symbols)} mã",
         "Kiểm chứng", "Phương pháp"])
     with t_sched:
+      if plan is not None:
+        sched = vwap_schedule(qty, profile, "09:00", "15:00") if not profile.empty else pd.DataFrame()  # cho tab Kiểm chứng
+        hz = plan["h"]
+        s_names = {0: ("Phiên kế tiếp" if snap.next_session else f"Phiên {pd.Timestamp(snap.session_date):%d/%m}")}
+        s_names.update({i: f"Phiên +{i}" for i in range(1, plan["n"])})
+        if snap.next_session:
+            s_names.update({i: f"Phiên kế tiếp +{i}" for i in range(1, plan["n"])})
+        hz = hz.assign(phien=hz["session"].map(s_names))
+        where0 = "phiên kế tiếp" if snap.next_session else f"phiên {pd.Timestamp(snap.session_date):%d/%m}"
+        span = (f" đến {'hết phiên' if plan['end'] == SESSION_END else plan['end']}" if plan["n"] == 1
+                else f", trải trên {plan['n']} phiên")
+        basis = ("Phiên phân tích đã đóng cửa nên lịch bắt đầu từ phiên kế tiếp, dùng khối lượng bình quân lịch sử."
+                 if snap.next_session else
+                 f"Khối lượng kỳ vọng của phần còn lại phiên này nhân {vn(snap.volume_ratio, 2)} (thanh khoản hôm nay so với "
+                 "bình thường); các phiên sau dùng mức bình quân lịch sử.")
+        st.markdown(f'<p class="chart-sub">Rải {vn(qty)} cổ phiếu {symbol} từ {plan["start"]} {where0}{span}. {basis}</p>',
+                    unsafe_allow_html=True)
+        a, b = st.columns([2.3, 1], gap="large")
+        with a:
+            xi = list(range(len(hz)))
+            lbl = (hz["phien"] + " " + hz["bin"]).tolist()
+            fig = go.Figure()
+            fig.add_bar(x=xi, y=hz["vwap_qty"], name="Lệnh con theo lịch VWAP", marker_color=ACCENT, customdata=lbl,
+                        marker_line_width=0, hovertemplate="%{customdata}: %{y:,.0f} cổ phiếu<extra></extra>")
+            fig.add_bar(x=xi, y=hz["pov_qty"], name=f"Lịch POV (tối đa {vn(participation * 100)}%)", customdata=lbl,
+                        marker_color=DOT, marker_line_width=0, hovertemplate="%{customdata}: %{y:,.0f} cổ phiếu<extra></extra>")
+            fig.add_scatter(x=xi, y=hz["expected_volume"], name="Khối lượng thị trường kỳ vọng", yaxis="y2", customdata=lbl,
+                            mode="lines", line=dict(color=MUTED, width=1.5, dash="dot"),
+                            hovertemplate="%{customdata}: %{y:,.0f}<extra></extra>")
+            plot_layout(fig, height=380, bargap=0.3, barmode="group")
+            first = hz.groupby("session").head(1).index.tolist()
+            for i in first[1:]:
+                fig.add_vline(x=i - 0.5, line=dict(color=LINE, width=1.5, dash="dash"))
+            for i in first:
+                if (hz["session"] == hz.loc[i, "session"]).sum() < 4:      # phiên quá ngắn: nhãn sẽ đè lên nhau
+                    continue
+                fig.add_annotation(x=i - 0.4, y=1.0, yref="paper", text=hz.loc[i, "phien"], showarrow=False,
+                                   xanchor="left", yanchor="top", font=dict(size=11, color=MUTED))
+            tv = [i for i in xi if hz.loc[i, "bin"].endswith(":00") or i in first]
+            fig.update_xaxes(tickvals=tv, ticktext=[hz.loc[i, "bin"] for i in tv], tickangle=0, showgrid=False)
+            fig.update_layout(yaxis=dict(title=dict(text="cổ phiếu", font=dict(color=MUTED, size=12)),
+                                         rangemode="tozero", tickformat="~s"),
+                              yaxis2=dict(overlaying="y", side="right", showgrid=False, rangemode="tozero",
+                                          tickformat=".2s", tickfont=dict(color=MUTED),
+                                          title=dict(text="khối lượng thị trường", font=dict(color=MUTED, size=12))),
+                              legend=dict(y=1.06, yanchor="bottom"), margin=dict(l=4, r=56, t=26, b=8))
+            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+        with b:
+            over = plan["req"] > participation
+            st.markdown(f'<div class="big-stat"><div class="v" style="color:{AMBER if over else INK}">{vn(plan["req"] * 100, 1)}%</div>'
+                        f'<div class="l">khối lượng thị trường cần chiếm để hoàn tất trong {plan["n"]} phiên đã chọn</div></div>',
+                        unsafe_allow_html=True)
+            if plan["left"] > 0:
+                st.markdown(f'<div class="note warn">Với giới hạn {vn(participation * 100)}% mỗi khung, hết cửa sổ còn khoảng '
+                            f'<b>{vn(plan["left"])}</b> cổ phiếu chưa thực hiện.</div>', unsafe_allow_html=True)
+            elif not custom_win and plan["n"] > 1:
+                st.markdown(f'<div class="note">Phần còn lại của {"phiên kế tiếp" if snap.next_session else "phiên này"} '
+                            f'không đủ với giới hạn {vn(participation * 100)}% mỗi khung, nên hệ thống kéo sang '
+                            f'{plan["n"]} phiên.</div>', unsafe_allow_html=True)
+            else:
+                st.markdown(f'<div class="note">Giới hạn {vn(participation * 100)}% mỗi khung đủ để hoàn tất trong cửa sổ.</div>',
+                            unsafe_allow_html=True)
+            show = hz[["phien", "bin", "expected_volume", "vwap_qty", "pov_qty"]].assign(
+                expected_volume=hz["expected_volume"].round(-2))
+            st.dataframe(show, hide_index=True, width="stretch", height=300, column_config={
+                "phien": st.column_config.TextColumn("Phiên"),
+                "bin": st.column_config.TextColumn("Khung"),
+                "expected_volume": st.column_config.NumberColumn("KL kỳ vọng", format="localized"),
+                "vwap_qty": st.column_config.NumberColumn("VWAP", format="localized"),
+                "pov_qty": st.column_config.NumberColumn("POV", format="localized")})
+      else:
         st.markdown(f'<p class="chart-sub">Rải {vn(qty)} cổ phiếu {symbol} theo nhịp khối lượng quen thuộc của mã này, '
                     f'trong khung {start_bin}–{end_bin}.</p>', unsafe_allow_html=True)
         if profile.empty:
             st.info("Cần ít nhất 3 phiên nến 1 phút để dựng hồ sơ khối lượng. Chạy `python scripts/fetch_history.py`.")
         else:
-            sched = vwap_schedule(round(qty / 100) * 100 or 100, profile, start_bin, end_bin)
+            sched = vwap_schedule(qty, profile, start_bin, end_bin)
+            vwap_over = participation_breaches(sched, profile, participation)
             req = required_participation(qty, profile, start_bin, end_bin)
             pov = pov_schedule(qty, profile, participation, start_bin, end_bin)
             a, b = st.columns([2.3, 1], gap="large")
@@ -505,6 +846,11 @@ with st.container(border=True, key="p_tabs"):
                 else:
                     st.markdown(f'<div class="note">Giới hạn {vn(participation * 100)}% mỗi khung đủ để hoàn tất trong '
                                 f'{start_bin}–{end_bin}.</div>', unsafe_allow_html=True)
+                if not vwap_over.empty:
+                    st.markdown(f'<div class="note warn">Lịch VWAP (không có trần tham gia) vượt {vn(participation * 100)}% '
+                                f'khối lượng kỳ vọng ở {len(vwap_over)}/{len(sched)} khung, cao nhất '
+                                f'{vn(float(vwap_over["rate"].max()) * 100, 1)}% ({vwap_over.loc[vwap_over["rate"].idxmax(), "bin"]}). '
+                                'Lịch POV tuân thủ giới hạn nhưng có thể không hoàn tất.</div>', unsafe_allow_html=True)
                 show = sched.assign(share=sched["share"] * 100)[["bin", "share", "qty"]]
                 st.dataframe(show, hide_index=True, width="stretch", height=260, column_config={
                     "bin": st.column_config.TextColumn("Khung"),
@@ -583,11 +929,12 @@ with st.container(border=True, key="p_tabs"):
                 a, b = st.columns([1, 2], gap="large")
                 with a:
                     st.markdown(f'<div class="big-stat"><div class="v">{vn(main["MAE bps"], 2)} bps</div>'
-                                f'<div class="l">sai số trung bình của spread ước lượng trên {vn(len(pairs))} cặp mã × phiên, '
-                                f'tương quan thứ hạng {vn(main.iloc[-1], 2)}</div></div>', unsafe_allow_html=True)
+                                f'<div class="l">sai số trung bình của spread ước lượng <b>thô</b> (chưa hiệu chỉnh, trong mẫu) '
+                                f'trên {vn(len(pairs))} cặp mã × phiên, tương quan thứ hạng {vn(main.iloc[-1], 2)}</div></div>',
+                                unsafe_allow_html=True)
                     compact = acc.iloc[:, [0, 2, -1]].copy()
                     compact.columns = ["Cách ước lượng", "Sai số (bps)", "Spearman"]
-                    compact["Cách ước lượng"] = compact["Cách ước lượng"].str.replace("Ước lượng dùng trong app = ", "App: ")
+                    compact["Cách ước lượng"] = compact["Cách ước lượng"].str.replace("Ước lượng thô = ", "Thô: ")
                     st.dataframe(compact.round(2), hide_index=True, width="stretch")
                 with b:
                     fig = go.Figure(go.Scatter(x=pairs["real_bps"], y=pairs["est_bps"], mode="markers",
@@ -604,6 +951,25 @@ with st.container(border=True, key="p_tabs"):
                     fig.update_xaxes(title=dict(text="spread thật (bps)", font=dict(color=MUTED)))
                     fig.update_yaxes(title=dict(text="spread ước lượng (bps)", font=dict(color=MUTED)))
                     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+                oos = spread_oos(str(DB_PATH), str(settings.universe_path))
+                if not oos.empty:
+                    st.markdown('<p class="chart-title">Spread sau hiệu chỉnh, kiểm định ngoài mẫu</p>'
+                                '<p class="chart-sub">mỗi phiên chỉ dùng các phiên trước nó để ước lượng phần bù, rồi đo sai số '
+                                'trên phiên đó; app dùng spread ước lượng cho mã chưa đủ sổ lệnh thật</p>', unsafe_allow_html=True)
+                    tbl = oos.pivot_table(index="cách", columns="nhóm", values="MAE bps", sort=False)
+                    tbl = tbl[[c for c in ("tất cả", "cao", "vừa", "thấp") if c in tbl.columns]]
+                    bias = oos[oos["nhóm"] == "tất cả"].set_index("cách")["lệch TB bps"]
+                    tbl.insert(1, "lệch TB (tất cả)", bias)
+                    n_test = int(oos.loc[oos["nhóm"] == "tất cả", "n"].iloc[0])
+                    st.dataframe(tbl.round(2), width="stretch", column_config={
+                        "cách": st.column_config.TextColumn("Cách"),
+                        "tất cả": st.column_config.NumberColumn(f"MAE tất cả ({vn(n_test)} cặp)", format="%.2f"),
+                        "cao": st.column_config.NumberColumn("MAE thanh khoản cao", format="%.2f"),
+                        "vừa": st.column_config.NumberColumn("MAE vừa", format="%.2f"),
+                        "thấp": st.column_config.NumberColumn("MAE thấp", format="%.2f"),
+                        "lệch TB (tất cả)": st.column_config.NumberColumn("Lệch TB", format="%.2f")})
+                    st.caption("Hệ số nhân median(thật/ước lượng) từng được dùng nhưng làm sai số ngoài mẫu tăng, nhất là ở "
+                               "nhóm thanh khoản thấp, nên app chuyển sang phần bù cộng median(thật − ước lượng).")
         with v2:
             dates = sorted(storage.load_bars(symbol)["trading_date"].unique().tolist()) if not sched.empty else []
             if not dates:
@@ -624,7 +990,8 @@ with st.container(border=True, key="p_tabs"):
                 c2.metric("Dồn lệnh đầu phiên, lệch so với VWAP ngày", bps(res_l.slippage_vs_vwap_bps))
                 c3.metric("Rải theo lịch, khớp được", f"{vn(res.fill_ratio * 100)}%")
                 st.caption(f"Dữ liệu {'khớp lệnh realtime' if src is tr else 'nến 1 phút'} phiên {d}. Giả định khớp tại VWAP "
-                           "của từng khung cộng nửa spread, không vượt giới hạn tham gia.")
+                           "của từng khung cộng nửa spread, không vượt giới hạn tham gia, không có phản ứng giá do chính lệnh. "
+                           "Chênh lệch giữa hai cách là độ bám VWAP trong giả định, không phải số tiền tiết kiệm thật.")
         with v3:
             st.markdown('<p class="chart-sub">Ước lượng tham số trên các phiên đầu, đánh giá trên các phiên sau. '
                         'Chạy cho cả rổ mất khoảng một phút.</p>', unsafe_allow_html=True)
@@ -647,9 +1014,13 @@ with st.container(border=True, key="p_tabs"):
                     if rows:
                         sv = pd.DataFrame(rows).sort_values("lumped_abs_mean_bps")
                         better = int((sv.scheduled_abs_mean_bps < sv.lumped_abs_mean_bps).sum())
-                        st.markdown(f'<p class="chart-title">Rải theo lịch lệch ít hơn dồn lệnh ở {better}/{len(sv)} mã</p>'
-                                    '<p class="chart-sub">độ lệch tuyệt đối so với VWAP ngày, lệnh bằng 2% khối lượng ngày (bps)</p>',
+                        st.markdown(f'<p class="chart-title">Rải theo lịch bám VWAP ngày sát hơn dồn lệnh ở {better}/{len(sv)} mã</p>'
+                                    '<p class="chart-sub">độ lệch tuyệt đối giá khớp so với VWAP ngày (tracking error), lệnh bằng '
+                                    '2% khối lượng ngày (bps); không phải chi phí tiết kiệm được</p>',
                                     unsafe_allow_html=True)
+                        f1, f2 = st.columns(2)
+                        f1.metric("Tỷ lệ khớp trung bình, rải theo lịch", f"{vn(sv['scheduled_fill_mean'].mean() * 100, 1)}%")
+                        f2.metric("Tỷ lệ khớp trung bình, dồn lệnh", f"{vn(sv['lumped_fill_mean'].mean() * 100, 1)}%")
                         fig = go.Figure()
                         fig.add_bar(x=sv["symbol"], y=sv["lumped_abs_mean_bps"], name="Dồn lệnh đầu phiên",
                                     marker_color=DOT, marker_line_width=0)
@@ -657,6 +1028,11 @@ with st.container(border=True, key="p_tabs"):
                                     marker_color=ACCENT, marker_line_width=0)
                         plot_layout(fig, height=360, barmode="overlay", bargap=0.25)
                         st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+                        thin = sv.loc[sv["scheduled_fill_mean"] < 0.95, "symbol"].tolist()
+                        st.caption("Lịch VWAP được dựng để bám hồ sơ khối lượng nên bám VWAP ngày sát hơn là kỳ vọng theo "
+                                   "thiết kế. Mô phỏng giả định khớp tại VWAP từng khung, tối đa 25% khối lượng khung, không có "
+                                   "phản ứng giá do chính lệnh."
+                                   + (f" {len(thin)} mã khớp dưới 95% theo lịch (thanh khoản mỏng): {', '.join(thin)}." if thin else ""))
 
     with t_method:
         st.markdown(f"""
@@ -665,17 +1041,28 @@ with st.container(border=True, key="p_tabs"):
 **Chi phí kỳ vọng = nửa spread + tác động thị trường**, tính bằng bps (1 bps = 0,01% giá trị lệnh).
 
 - **Spread** = (giá chào bán tốt nhất − giá chào mua tốt nhất) / giá giữa × 10.000, trung bình theo thời gian trong khớp lệnh
-  liên tục. Mã chưa đủ sổ lệnh dùng ước lượng từ nến 1 phút: max(1 bước giá, Abdi & Ranaldo 2017), nhân hệ số hiệu chỉnh.
+  liên tục. Mã chưa đủ sổ lệnh dùng ước lượng từ nến 1 phút: max(1 bước giá, Abdi & Ranaldo 2017), cộng phần bù
+  median(thật − ước lượng) theo nhóm thanh khoản, không thấp hơn 1 bước giá (kiểm định ngoài mẫu ở tab Kiểm chứng).
 - **Tác động thị trường** (Almgren và cộng sự, 2005) = k × biến động ngày × √(khối lượng lệnh / khối lượng bình quân ngày)
-  × 10.000. Đang dùng {k_note}.
+  × 10.000. Đang dùng {k_note}. k hiệu chuẩn là **proxy**: hồi quy |lợi suất khung 15 phút| theo khối lượng toàn thị
+  trường, nên đo quan hệ biến động–khối lượng chứ không đo tác động của một lệnh cụ thể (không có dữ liệu khớp lệnh của
+  nhà đầu tư). Dùng để so sánh tương đối giữa các mã, không phải chi phí bảo đảm.
 - **Lịch VWAP** chia lệnh theo tỷ trọng khối lượng median của từng khung 15 phút. **Giới hạn tham gia** chặn mỗi lệnh con
   không vượt tỷ lệ đã chọn của khối lượng thị trường.
 - **Quy mô lệnh** (Kissell, 2013): dưới 1% khối lượng ngày là nhỏ, 1–5% vừa, 5–20% lớn, trên 20% rất lớn.
+- **Kết hợp dữ liệu realtime**: nến 1 phút của phiên đang diễn ra (REST SSI, không cần OTP) tới thời điểm phân tích,
+  so với các phiên đã thu TRƯỚC phiên đó. Ba tỷ số hôm nay/bình thường: khối lượng đã khớp so với mức thường thấy tới
+  cùng giờ (thay ADV bằng ADV × tỷ số), độ lệch chuẩn lợi suất 1 phút (nhân vào σ ngày), spread ước lượng từ nến (nhân
+  vào spread nền). Đầu phiên dữ liệu còn ít nên tỷ số được co về 1 (tỷ số^w, w tăng dần tới 1). Lịch chia lệnh bắt đầu từ
+  khung 15 phút hiện tại; phiên đang diễn ra dùng khối lượng kỳ vọng đã điều chỉnh, các phiên sau dùng bình quân lịch sử.
+  Không chọn khung thời gian thì hệ thống tính tới hết phiên và tự kéo sang phiên sau (tối đa 5) khi không đủ với giới hạn
+  tham gia. Sổ lệnh realtime cần luồng WebSocket có OTP nên không dùng ở đây; ô sổ lệnh là bản đã lưu.
 - **Màu** theo quy ước bảng giá: một phần ba rẻ nhất rổ màu xanh, giữa màu vàng, một phần ba đắt nhất màu đỏ.
 
 **Giới hạn:** HOSE chỉ công bố 3 mức giá nên chỉ đo được thanh khoản nhìn thấy; lệnh ẩn, thỏa thuận và lô lẻ nằm ngoài mô hình.
 Spread ước lượng từ nến có sai số lớn hơn ở mã ít giao dịch. Mô phỏng dùng dữ liệu quá khứ, không gồm phản ứng của thị trường
-với chính lệnh của bạn.
+với chính lệnh của bạn, nên chỉ đo độ bám VWAP, không đo số tiền tiết kiệm. Sổ lệnh hiển thị là bản đã lưu tại thời điểm ghi
+bên cạnh, không phải giá hiện tại.
 
 </div>""", unsafe_allow_html=True)
 

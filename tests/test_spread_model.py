@@ -10,7 +10,8 @@ import pandas as pd
 import pytest
 
 from analytics.spread_model import (MIN_QUOTES_PER_DAY, SpreadCalibration, accuracy_table, choose_spread,
-                                    fit_calibration, paired_observations, quote_spread_by_day)
+                                    fit_calibration, out_of_sample_spread, paired_observations,
+                                    quote_spread_by_day)
 from data.cleaning import TZ, normalize_vwap
 from data.storage import Storage
 from finance.spread_estimators import (abdi_ranaldo_bps, continuous_mask, corwin_schultz_bps,
@@ -64,6 +65,28 @@ def test_continuous_mask_excludes_auctions_and_lunch():
     assert continuous_mask(ts).tolist() == [False, True, False, False]
 
 
+def test_continuous_mask_hnx_starts_at_0900():
+    """HNX không có ATO: 09:00–09:14 là khớp lệnh liên tục; ATC/PLO và nghỉ trưa vẫn bị loại."""
+    ts = pd.Series(pd.to_datetime(["2026-11-16 09:00:00+07:00", "2026-11-16 09:14:59+07:00",
+                                   "2026-11-16 11:29:00+07:00", "2026-11-16 12:00:00+07:00",
+                                   "2026-11-16 14:35:00+07:00", "2026-11-16 14:50:00+07:00"]))
+    assert continuous_mask(ts, "HNX").tolist() == [True, True, True, False, False, False]
+    assert continuous_mask(ts, "HOSE").tolist() == [False, False, True, False, False, False]
+    assert continuous_mask(ts, "UPCOM").tolist()[0] is True
+
+
+def test_hnx_early_quotes_counted_in_spread():
+    """Quote HNX lúc 09:00–09:14 vào spread thật của ngày; với HOSE thì bị loại (đang ATO)."""
+    early = quotes_day("2026-11-16", 400, n=60)                       # spread 40 bps
+    early["ts"] = early["ts"] - pd.Timedelta(minutes=20)               # 09:00:00 … 09:09:50
+    late = quotes_day("2026-11-16", 100, n=MIN_QUOTES_PER_DAY + 10)    # spread 10 bps từ 09:20
+    q = pd.concat([early, late])
+    hose = quote_spread_by_day(q, "HOSE").iloc[0]
+    hnx = quote_spread_by_day(q, "HNX").iloc[0]
+    assert hose["spread_bps"] == pytest.approx(10.0) and hose["n_obs"] == MIN_QUOTES_PER_DAY + 10
+    assert hnx["spread_bps"] > 10.0 and hnx["n_obs"] == MIN_QUOTES_PER_DAY + 70
+
+
 def test_daily_estimates_have_tick_floor():
     est = daily_spread_estimates(bounce_bars(1.0), "HOSE")   # spread thật < 1 bước giá
     row = est.iloc[0]
@@ -105,14 +128,51 @@ def test_choose_spread_prefers_real_then_calibrated_estimate(tmp_path):
     st = Storage(tmp_path / "t.db")
     _seed(st)
     cal = fit_calibration(st, ["AAA", "BBB", "CCC", "DDD", "EEE"], min_pairs=99)
-    assert cal.factors["tất cả"] == pytest.approx(1.25)      # thật/ước lượng = 10/8 = 20/16 = 40/32
+    assert cal.offsets["tất cả"] == pytest.approx(4.0)       # thật − ước lượng = 2, 4, 8 (x2 ngày) → median 4
     a = choose_spread(st, "AAA", cal, np.nan)
     assert (a.source, a.spread_bps, a.n_days) == ("quote", 10.0, 2)
     d = choose_spread(st, "DDD", cal, np.nan)
-    assert d.source == "est" and d.spread_bps == pytest.approx(30 * 1.25)
+    assert d.source == "est" and d.spread_bps == pytest.approx(30 + 4.0)
     e = choose_spread(st, "EEE", cal, np.nan)                 # quote quá ít → không coi là spread thật
-    assert e.source == "est" and e.spread_bps == pytest.approx(50 * 1.25)
+    assert e.source == "est" and e.spread_bps == pytest.approx(50 + 4.0)
     assert choose_spread(st, "ZZZ", cal, np.nan).source == "none"
+
+
+def test_calibrated_spread_never_below_one_tick():
+    cal = SpreadCalibration(None, {"tất cả": -5.0}, 10)
+    assert cal.apply(12.0, np.nan, tick_bps=10.0) == pytest.approx(10.0)   # 12 − 5 = 7 < 1 bước giá → 10
+    assert cal.apply(20.0, np.nan, tick_bps=10.0) == pytest.approx(15.0)
+    assert np.isnan(cal.apply(float("nan"), np.nan))
+
+
+def test_out_of_sample_uses_only_past_days():
+    """Ngày test có sai lệch khác hẳn các ngày train → bù fit từ quá khứ không 'biết' ngày test."""
+    rows = []
+    for i, d in enumerate(["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"]):
+        gap = 2.0 if i < 3 else 10.0                          # 3 ngày đầu thật = ước lượng + 2; ngày cuối + 10
+        for s in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF"):
+            rows.append({"symbol": s, "trading_date": d, "real_bps": 20 + gap, "est_bps": 20.0, "tick_bps": 20.0})
+    pairs = pd.DataFrame(rows)
+    liq = pd.Series({s: v for s, v in zip("AAA BBB CCC DDD EEE FFF".split(), [1, 2, 3, 4, 5, 6])}, dtype=float)
+    oos = out_of_sample_spread(pairs, liq, min_train_days=3, min_pairs=1).set_index(["cách", "nhóm"])
+    assert oos.loc[("Ước lượng thô", "tất cả"), "MAE bps"] == pytest.approx(10.0)
+    assert oos.loc[("Thô + bù cộng theo nhóm (app dùng)", "tất cả"), "MAE bps"] == pytest.approx(8.0)  # bù +2
+    assert oos.loc[("Thô + bù cộng theo nhóm (app dùng)", "tất cả"), "n"] == 6   # chỉ ngày thứ 4 là test
+
+
+def test_additive_beats_ratio_when_error_is_additive():
+    """Khi spread thật = ước lượng + hằng số (trường hợp 1 bước giá + phần vượt), hệ số nhân fit trên mã
+    giá thấp (bps lớn) sẽ thổi phồng sai số ở mã khác; bù cộng thì không."""
+    rows = []
+    for d in ["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"]:
+        for s, est in (("AAA", 10.0), ("BBB", 10.0), ("CCC", 100.0)):
+            rows.append({"symbol": s, "trading_date": d, "real_bps": est + 3.0, "est_bps": est, "tick_bps": est})
+    pairs = pd.DataFrame(rows)
+    liq = pd.Series({"AAA": 1.0, "BBB": 1.0, "CCC": 1.0}, dtype=float)
+    oos = out_of_sample_spread(pairs, liq, min_train_days=3, min_pairs=1).set_index(["cách", "nhóm"])
+    add = oos.loc[("Thô + bù cộng theo nhóm (app dùng)", "tất cả"), "MAE bps"]
+    mul = oos.loc[("Thô × hệ số nhân theo nhóm (cách cũ)", "tất cả"), "MAE bps"]
+    assert add == pytest.approx(0.0) and mul > 5
 
 
 def test_paired_observations_and_accuracy(tmp_path):
@@ -121,17 +181,26 @@ def test_paired_observations_and_accuracy(tmp_path):
     pairs = paired_observations(st)
     assert len(pairs) == 6 and "EEE" not in set(pairs["symbol"])
     acc = accuracy_table(pairs).set_index("cách ước lượng")
-    row = acc.loc["Ước lượng dùng trong app = max(bước giá, A–R)"]
+    row = acc.loc["Ước lượng thô = max(bước giá, A–R)"]
     assert row["lệch TB bps"] < 0 and row["tương quan thứ hạng (Spearman, theo mã)"] == pytest.approx(1.0)
 
 
 def test_calibration_json_roundtrip(tmp_path):
-    cal = SpreadCalibration((1e9, 5e9), {"tất cả": 1.2, "thấp": 1.5}, 12)
+    cal = SpreadCalibration((1e9, 5e9), {"tất cả": 2.0, "thấp": 6.0}, 12)
     p = tmp_path / "c.json"
     p.write_text(cal.to_json(), encoding="utf-8")
     back = SpreadCalibration.load(p)
-    assert back.tier(2e8) == "thấp" and back.factor(2e8) == 1.5 and back.factor(3e9) == 1.2
-    assert SpreadCalibration.load(tmp_path / "khong_co.json").factor(1) == 1.0
+    assert back.tier(2e8) == "thấp" and back.offset(2e8) == 6.0 and back.offset(3e9) == 2.0
+    assert back.apply(20.0, 2e8) == pytest.approx(26.0)
+    assert SpreadCalibration.load(tmp_path / "khong_co.json").apply(20.0, 1) == pytest.approx(20.0)
+
+
+def test_legacy_ratio_calibration_file_still_loads(tmp_path):
+    p = tmp_path / "old.json"
+    p.write_text(json.dumps({"thresholds": [1e9, 5e9], "factors": {"tất cả": 1.2, "thấp": 1.5}, "n_pairs": 3}),
+                 encoding="utf-8")
+    old = SpreadCalibration.load(p)
+    assert old.apply(20.0, 2e8) == pytest.approx(30.0) and old.describe(2e8) == "×1.50"
 
 
 # ------------------------------------------------------------------ VWAP chính thức

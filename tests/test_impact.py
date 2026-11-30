@@ -81,3 +81,11 @@ def test_kyle_lambda_insufficient():
     b = pd.DataFrame({"open": [1, 2], "close": [1, 2], "volume": [1, 1], "ts": pd.to_datetime(["2026-01-01", "2026-01-02"]),
                       "trading_date": ["2026-01-01", "2026-01-02"]})
     assert math.isnan(kyle_lambda(b).lam_bps_per_bn)
+
+
+def test_kyle_lambda_constant_flow_is_nan_not_error(bars_3days):
+    """Mã nằm trần cả kỳ: close = open = close trước ở mọi nến → dòng lệnh có dấu = 0 → λ = NaN, không ném lỗi."""
+    b = bars_3days.copy()
+    b["open"] = b["close"] = b["high"] = b["low"] = 107_000.0
+    res = kyle_lambda(b)
+    assert math.isnan(res.lam_bps_per_bn) and math.isnan(res.t_stat) and res.n > 100

@@ -67,13 +67,17 @@ def kyle_lambda(bars: pd.DataFrame, min_obs: int = 60) -> KyleResult:
     if len(b) < min_obs:
         return KyleResult(float("nan"), float("nan"), float("nan"), len(b))
     x, y = b["sflow_bn"].to_numpy(), b["ret_bps"].to_numpy()
+    # Dòng lệnh không biến thiên (vd. mã nằm trần/sàn cả kỳ: mọi nến close = open → dấu 0) → λ không xác định.
+    # Trả NaN thay vì để np.linalg.inv ném LinAlgError làm hỏng chỉ số của cả mã.
+    if not np.isfinite(x).all() or np.ptp(x) == 0:
+        return KyleResult(float("nan"), float("nan"), float("nan"), len(b))
     X = np.column_stack([np.ones_like(x), x])
     beta, res, *_ = np.linalg.lstsq(X, y, rcond=None)
     yhat = X @ beta
     resid = y - yhat
     n, k = len(y), 2
     sigma2 = (resid @ resid) / max(n - k, 1)
-    cov = sigma2 * np.linalg.inv(X.T @ X)
+    cov = sigma2 * np.linalg.pinv(X.T @ X)   # pinv: an toàn cả khi X gần suy biến
     se = float(np.sqrt(cov[1, 1])) if cov[1, 1] > 0 else float("nan")
     sst = float(((y - y.mean()) ** 2).sum())
     r2 = 1 - float(resid @ resid) / sst if sst > 0 else float("nan")

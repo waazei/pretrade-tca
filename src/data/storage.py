@@ -24,6 +24,8 @@ TRADE_COLS = ["symbol", "ts", "trading_date", "last_price", "last_vol", "total_v
 BAR_COLS = ["symbol", "ts", "trading_date", "open", "high", "low", "close", "volume", "value"]
 DAILY_COLS = ["symbol", "trading_date", "open", "high", "low", "close", "volume", "value"]
 SPREAD_COLS = ["symbol", "trading_date", "source", "spread_bps", "n_obs", "tick_bps", "ar_bps", "cs_bps"]
+COLLECTOR_EVENTS = ("start", "heartbeat", "connection", "data_gap", "stream_failed", "stream_error",
+                    "db_error", "db_recovered", "stop", "stop_timeout")
 
 
 class Storage:
@@ -158,6 +160,12 @@ class Storage:
         df = self._read("SELECT * FROM quotes WHERE symbol=? ORDER BY ts DESC LIMIT 1", (symbol.upper(),))
         return clean_frame(df)
 
+    def load_quote_at(self, symbol: str, before_iso: str) -> pd.DataFrame:
+        """Dòng quote cuối cùng TRƯỚC thời điểm `before_iso` (ISO, giờ VN) — dùng khi phát lại một phiên đã lưu."""
+        df = self._read("SELECT * FROM quotes WHERE symbol=? AND ts<? ORDER BY ts DESC LIMIT 1",
+                        (symbol.upper(), before_iso))
+        return clean_frame(df)
+
     def symbols(self) -> list[str]:
         q = self._read("SELECT DISTINCT symbol FROM trades UNION SELECT DISTINCT symbol FROM bars_1m "
                        "UNION SELECT DISTINCT symbol FROM daily ORDER BY 1")
@@ -177,8 +185,11 @@ class Storage:
             r = self._read(f"SELECT COUNT(*) AS n, MAX(ts) AS last_ts FROM {t}"
                            if t != "daily" else "SELECT COUNT(*) AS n, MAX(trading_date) AS last_ts FROM daily")
             out[t] = {"rows": int(r["n"].iloc[0]), "last_ts": r["last_ts"].iloc[0]}
-        lg = self._read("SELECT ts, event, detail FROM collector_log ORDER BY id DESC LIMIT 20")
-        out["log"] = lg
+        # Chỉ sự kiện của bộ thu realtime: nhật ký kéo lịch sử (history_*, daily_done…) không được đẩy chúng
+        # ra khỏi cửa sổ đọc, nếu không giao diện sẽ hiểu nhầm trạng thái bộ thu.
+        marks = ",".join("?" * len(COLLECTOR_EVENTS))
+        out["log"] = self._read(f"SELECT ts, event, detail FROM collector_log WHERE event IN ({marks}) "
+                                "ORDER BY id DESC LIMIT 50", COLLECTOR_EVENTS)
         return out
 
     # ------------------------------------------------------------ xuất mẫu

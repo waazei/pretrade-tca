@@ -8,8 +8,9 @@
    β = ln(H_t/L_t)² + ln(H_{t+1}/L_{t+1})²,  γ = ln(max H / min L)²,  k = 3 − 2√2
    α = (√(2β) − √β)/k − √(γ/k),  S = 2(e^α − 1)/(1 + e^α). Âm → 0.
 
-Chỉ dùng nến khớp lệnh liên tục (09:15–11:29, 13:00–14:29); bỏ nến ATO/ATC vì giá khớp theo
-phiên định kỳ không phản ánh spread. Cặp nến không nối qua nghỉ trưa hay qua ngày.
+Chỉ dùng nến khớp lệnh liên tục; bỏ nến ATO/ATC vì giá khớp theo phiên định kỳ không phản ánh spread.
+Khung liên tục theo sàn: HOSE 09:15–11:29 (09:00–09:15 là ATO), HNX/UPCOM 09:00–11:29 (không có ATO);
+chiều 13:00–14:29 cho cả hai (14:30–14:45 ATC; HNX có thêm PLO 14:45–15:00, không phải khớp liên tục). Cặp nến không nối qua nghỉ trưa hay qua ngày.
 Ước lượng cuối = max(sàn bước giá, Abdi–Ranaldo); Corwin–Schultz giữ để so sánh khi kiểm chứng.
 """
 from __future__ import annotations
@@ -39,10 +40,17 @@ def tick_spread_bps(price: float, board: str = "HOSE") -> float:
     return tick_size(price, board) / price * BPS
 
 
-def continuous_mask(ts: pd.Series) -> pd.Series:
-    """True cho thời điểm thuộc khớp lệnh liên tục 09:15–11:29 và 13:00–14:29."""
+def continuous_open_minute(board: str = "HOSE") -> int:
+    """Phút bắt đầu khớp lệnh liên tục buổi sáng: HOSE 09:15 (sau ATO), HNX/UPCOM 09:00."""
+    b = (board or "HOSE").upper()
+    return 9 * 60 if ("HNX" in b or "UPCOM" in b) else 9 * 60 + 15
+
+
+def continuous_mask(ts: pd.Series, board: str = "HOSE") -> pd.Series:
+    """True cho thời điểm thuộc khớp lệnh liên tục của sàn: sáng từ continuous_open_minute(board) tới 11:29,
+    chiều 13:00–14:29."""
     m = ts.dt.hour * 60 + ts.dt.minute
-    return ((m >= 9 * 60 + 15) & (m < 11 * 60 + 30)) | ((m >= 13 * 60) & (m < 14 * 60 + 30))
+    return ((m >= continuous_open_minute(board)) & (m < 11 * 60 + 30)) | ((m >= 13 * 60) & (m < 14 * 60 + 30))
 
 
 def _pairs(bars: pd.DataFrame) -> pd.DataFrame:
@@ -83,7 +91,7 @@ def daily_spread_estimates(bars: pd.DataFrame, board: str = "HOSE") -> pd.DataFr
         return pd.DataFrame(columns=cols)
     b = bars.dropna(subset=["high", "low", "close"])
     b = b[(b["low"] > 0) & (b["high"] >= b["low"])]
-    b = b[continuous_mask(b["ts"])]
+    b = b[continuous_mask(b["ts"], board)]
     rows = []
     for d, g in b.groupby("trading_date"):
         price = float(g["close"].median())

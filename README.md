@@ -7,7 +7,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.49%2B-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io)
 [![SSI FastConnect](https://img.shields.io/badge/D%E1%BB%AF%20li%E1%BB%87u-SSI%20FastConnect%20v3-1E5BB8)](https://developers.ssi.com.vn)
-[![Tests](https://img.shields.io/badge/tests-84%20passed-0E9F6E)](#kiểm-thử)
+[![Tests](https://img.shields.io/badge/tests-106%20passed-0E9F6E)](#kiểm-thử)
 [![Platform](https://img.shields.io/badge/n%E1%BB%81n%20t%E1%BA%A3ng-Windows%20%7C%20macOS-5E6B75)](#cài-đặt)
 
 [Bắt đầu nhanh](#bắt-đầu-nhanh) ·
@@ -64,6 +64,7 @@ TCA-VN (Transaction Cost Analysis) trả lời câu hỏi đó bằng dữ liệ
 | **Spread** | Ưu tiên spread thật đo từ sổ lệnh đã thu. Mã chưa có sổ lệnh được ước lượng từ nến 1 phút (bước giá, Abdi–Ranaldo) rồi nhân hệ số hiệu chỉnh theo nhóm thanh khoản. |
 | **Ăn sổ lệnh (walk-the-book)** | Giá khớp bình quân và tỷ lệ khớp được nếu đặt toàn bộ lệnh ngay, dựa trên độ sâu đang hiển thị. |
 | **Lịch chia lệnh** | Lịch VWAP theo hồ sơ khối lượng 15 phút, lịch POV theo trần tỷ lệ tham gia, kèm tỷ lệ tham gia cần thiết để xong trong khung giờ đã chọn. |
+| **Kết hợp dữ liệu realtime** | Lấy nến 1 phút của phiên đang diễn ra qua REST của SSI (không cần OTP) tới đúng thời điểm phân tích, so với các phiên đã thu để điều chỉnh giá, thanh khoản, biến động và spread. Ngoài giờ giao dịch dùng dữ liệu của phiên gần nhất. Lịch chia lệnh bắt đầu từ khung 15 phút hiện tại (hoặc phiên kế tiếp) và tự kéo sang các phiên sau (tối đa 5) khi không kịp. |
 | **Thanh khoản trong ngày** | Bản đồ nhiệt spread theo khung 15 phút qua từng phiên. |
 | **So sánh rổ mã** | Xếp hạng chi phí giao dịch cùng một giá trị cho toàn bộ 124 mã trong rổ. |
 | **Kiểm chứng** | Sai số spread ước lượng so với spread thật, mô phỏng rải lệnh so với dồn lệnh (đối chiếu VWAP ngày và VWAP chính thức của SSI), hiệu chuẩn hệ số tác động *k* theo walk-forward. |
@@ -221,7 +222,7 @@ Sau lệnh `streamlit run`, trình duyệt tự mở tại [http://localhost:850
 | Khu vực | Nội dung |
 |---|---|
 | **Thanh mã** (trên cùng) | Giá gần nhất tô màu theo tham chiếu, trần, sàn; khối lượng và giá trị giao dịch bình quân, biến động, spread của mã đang chọn. |
-| **Phiếu lệnh** (cột trái) | Chọn chiều Mua/Bán, mã, giá trị lệnh (tỷ đồng), khung giờ thực thi và tỷ lệ tham gia tối đa mỗi 15 phút (POV). |
+| **Phiếu lệnh** (cột trái) | Chọn chiều Mua/Bán, mã, giá trị lệnh (tỷ đồng), khung thời gian (tự động hoặc tự chọn giờ và số phiên) và tỷ lệ tham gia tối đa mỗi 15 phút (POV). |
 | **Chi phí dự kiến** (cột giữa) | Tổng chi phí theo bps và VND, phần chia giữa spread và tác động thị trường, hạng quy mô lệnh, khung thực thi gợi ý. |
 | **Sổ lệnh** (cột phải) | Sổ lệnh gần nhất đã thu và kết quả nếu khớp toàn bộ lệnh ngay lập tức. |
 
@@ -229,7 +230,7 @@ Sau lệnh `streamlit run`, trình duyệt tự mở tại [http://localhost:850
 
 | Thẻ | Dùng để |
 |---|---|
-| **Lịch chia lệnh** | Xem khối lượng nên đặt trong từng khung 15 phút theo VWAP hoặc POV. |
+| **Lịch chia lệnh** | Xem khối lượng nên đặt trong từng khung 15 phút theo VWAP và POV, từ thời điểm phân tích tới hết cửa sổ, có thể trải trên nhiều phiên. |
 | **Thanh khoản trong ngày** | Tìm khung giờ spread hẹp nhất trên bản đồ nhiệt theo phiên. |
 | **So sánh N mã** | Xếp hạng chi phí giao dịch cùng một giá trị trên toàn rổ. |
 | **Kiểm chứng** | Xem sai số mô hình spread và kết quả mô phỏng rải lệnh so với dồn lệnh. |
@@ -238,6 +239,17 @@ Sau lệnh `streamlit run`, trình duyệt tự mở tại [http://localhost:850
 ### Ví dụ
 
 Muốn biết mua 20 tỷ đồng một mã vốn hóa trung bình tốn bao nhiêu: chọn **Mua**, chọn mã, nhập `20` vào ô *Giá trị lệnh (tỷ đồng)* và để khung giờ thực thi cả phiên. Cột giữa cho biết chi phí ước tính và lệnh này bằng bao nhiêu phần trăm khối lượng giao dịch bình quân ngày. Mở thẻ **Lịch chia lệnh** để xem cách rải lệnh theo từng khung giờ, rồi sang **So sánh N mã** để xem cùng 20 tỷ đó thì mã nào trong rổ rẻ hơn.
+
+### Dữ liệu realtime
+
+Web luôn phân tích tại **thời điểm hiện tại** và luôn kết hợp dữ liệu của phiên đang diễn ra với các phiên đã thu. Mỗi lần phân tích, hệ thống lấy nến 1 phút của phiên hiện tại từ SSI (API dữ liệu thị trường, không cần OTP) tới đúng lúc đó; ngoài giờ giao dịch thì lấy phiên gần nhất. Sau đó so với các phiên đã thu:
+
+- **Giá hiện tại** thay cho giá đóng cửa đã lưu; giá tham chiếu là giá đóng cửa phiên liền trước.
+- **Thanh khoản hôm nay**: khối lượng đã khớp so với mức thường thấy tới cùng giờ, ví dụ `1,35×`. Khối lượng kỳ vọng của phần còn lại trong phiên và ADV dùng cho tác động thị trường được nhân với tỷ số này.
+- **Biến động và spread hôm nay** so với bình thường, nhân vào σ ngày và spread nền.
+- **Cửa sổ thực thi**: mặc định tính từ khung 15 phút hiện tại tới hết phiên; nếu không đủ với giới hạn tham gia, hệ thống tự kéo sang phiên sau (tối đa 5 phiên). Ngoài giờ giao dịch, lịch bắt đầu từ phiên kế tiếp. Bật *Tự chọn khung thời gian* để đặt giờ bắt đầu, giờ kết thúc và số phiên.
+
+Nhãn cạnh mã cổ phiếu cho biết nguồn dữ liệu đang dùng: **Realtime** (trong phiên), **Ngoài giờ giao dịch** (phiên gần nhất từ SSI), hoặc **Chưa kết nối SSI** (phiên gần nhất trong bộ dữ liệu đã tải). Lấy dữ liệu từ SSI cần `SSI_API_KEY` và `SSI_API_SECRET` trong `.env`; không có API key hoặc mất mạng thì web vẫn chạy với phiên gần nhất trong bộ dữ liệu và ghi rõ lý do. Các số liệu lịch sử luôn chỉ dùng những phiên **trước** phiên được phân tích.
 
 ### Tái lập kết quả kiểm chứng
 
@@ -264,11 +276,21 @@ Toàn bộ dữ liệu nằm trong một file SQLite: `storage/market.db`. Mọi
 | `spread_daily` | Spread theo mã, theo ngày: đo từ sổ lệnh thật và ước lượng từ nến | Tính từ các bảng trên |
 | `collector_log` | Nhật ký bộ thu: khởi động, heartbeat, kết nối lại, lỗi | Bộ thu |
 
-Rổ theo dõi gồm 124 mã (97 mã HOSE, 27 mã HNX): thành phần VN100 và HNX30 cộng thêm VHC, ANV, PVI, trải đủ các nhóm thanh khoản cao, trung bình và thấp. Danh sách được chốt trong [`data_sample/universe.json`](data_sample/universe.json).
+Rổ theo dõi gồm 124 mã (97 mã HOSE, 27 mã HNX): thành phần VN100 và HNX30 cộng thêm VHC, ANV, PVI, trải đủ các nhóm thanh khoản cao, trung bình và thấp. Danh sách được chốt trong [`data_sample/universe.json`](data_sample/universe.json). Giao diện và `calibrate.py` chỉ dùng đúng 124 mã này. DB còn chứa một phần dữ liệu của DGC và HAH: sáng 17/11 bộ thu chạy thử với rổ 49 mã, có hai mã này, tới 11:12 mới chuyển sang rổ 124 mã. Hai mã đó bị loại khỏi mọi kết quả.
 
 ### Nguồn gốc
 
 Dữ liệu được thu từ **SSI FastConnect API v3** qua SDK chính thức [`ssi-sdk`](https://pypi.org/project/ssi-sdk/). Sổ lệnh và khớp lệnh được ghi trực tiếp từ luồng WebSocket trong giờ giao dịch, vì SSI không cung cấp sổ lệnh lịch sử. Nến 1 phút, nến ngày và VWAP chính thức được kéo qua REST sau mỗi phiên. Trước khi ghi, dữ liệu được chuẩn hóa định dạng thời gian và số, loại bản ghi thiếu trường bắt buộc hoặc giá không hợp lệ, khử trùng bằng mã băm nội dung tin, và đếm tin đến muộn hơn 30 giây vào nhật ký.
+
+**Các phiên sổ lệnh.** DB có sổ lệnh của 11 phiên, tất cả được thu qua WebSocket của SSI FastConnect:
+
+| Phiên | Số mã có sổ lệnh | Khớp lệnh |
+|---|---|---|
+| 04, 06, 09, 10, 11, 12, 13/11 | 97 mã HOSE | không có |
+| 17/11 | 49 mã từ 09:29, 124 mã từ 11:12 | có |
+| 18, 19, 20/11 trở đi | 124 mã, cả phiên | có |
+
+Phiên 04/11 có 127 quote mang dấu giờ ngoài giờ giao dịch (01:11). Chúng nằm ngoài khớp lệnh liên tục nên đã bị loại khi tính spread.
 
 Bộ dữ liệu phát hành là **bản sao nguyên vẹn** của cơ sở dữ liệu gốc, không lọc hay chỉnh sửa dòng nào. File kèm `manifest.json` ghi số dòng của từng bảng theo từng phiên và mã SHA-256. `load_snapshot.py` đối chiếu cả hai trước khi nhập, nên dữ liệu trên máy bạn trùng khớp với dữ liệu dùng trong báo cáo.
 
@@ -308,7 +330,7 @@ pretrade-tca/
 │   ├── load_snapshot.py    # tải và nhập bộ dữ liệu
 │   ├── calibrate.py        # tính lại kết quả kiểm chứng
 │   └── ...                 # các script thu dữ liệu, xem docs/operations.md
-├── tests/              # 84 kiểm thử tự động
+├── tests/              # 106 kiểm thử tự động
 ├── data_sample/        # rổ mã đã chốt và mẫu dữ liệu
 ├── docs/               # kiến trúc, dữ liệu, phương pháp, vận hành
 ├── report/             # dàn ý báo cáo và bằng chứng kiểm chứng (evidence/)
@@ -324,21 +346,23 @@ Trình bày đầy đủ, kèm lý do lựa chọn và giả định, ở [`docs
 
 **Spread.** Spread tương đối = (Ask₁ − Bid₁) / Mid × 10⁴ (bps). Nửa spread là chi phí tối thiểu khi lấy thanh khoản bằng lệnh thị trường.
 
-**Spread ước lượng.** Với mã hoặc phiên chưa có sổ lệnh, spread được ước lượng từ nến 1 phút bằng max(1 bước giá, Abdi & Ranaldo 2017), rồi nhân hệ số hiệu chỉnh thật/ước lượng đo được theo từng nhóm thanh khoản. Ước lượng Corwin & Schultz (2012) được tính để đối chiếu.
+**Spread ước lượng.** Với mã hoặc phiên chưa có sổ lệnh, spread được ước lượng từ nến 1 phút bằng max(1 bước giá, Abdi & Ranaldo 2017), rồi **cộng** phần bù median(thật − ước lượng) của nhóm thanh khoản, không thấp hơn 1 bước giá. Phép cộng được chọn vì khoảng 90% ước lượng đúng bằng 1 bước giá, còn spread thật là 1 bước giá cộng thêm một phần vượt. Kiểm định ngoài mẫu theo ngày cho thấy hệ số nhân median(thật/ước lượng) dùng trước đây làm sai số tăng, còn phần bù cộng làm sai số giảm (`report/evidence/spread_oos.csv`). Ước lượng Corwin & Schultz (2012) được tính để đối chiếu.
 
 **Tác động thị trường.** Theo luật căn bậc hai (Almgren và cộng sự, 2005):
 
 $$\text{Impact (bps)} = k \cdot \sigma_{\text{ngày}} \cdot \sqrt{Q / \text{ADV}} \times 10^4$$
 
-với *k* mặc định 0,6 và được hiệu chuẩn lại từ dữ liệu bằng walk-forward. Kyle λ (1985) trên nến 1 phút và Amihud (2002) trên nến ngày được dùng làm thước đo thanh khoản bổ sung.
+với *k* mặc định 0,6 (vùng 0,3–1,0 trong tài liệu). Có thể bật *k hiệu chuẩn*, nhưng đây là **proxy**: hồi quy |lợi suất khung 15 phút| theo σ·√(khối lượng khung / ADV) của *toàn thị trường*. Dự án không có lệnh mẹ và chuỗi khớp lệnh thật của nhà đầu tư, nên *k* này đo quan hệ biến động–khối lượng chứ không đo tác động của một lệnh cụ thể; ngoài mẫu nó cũng không dự báo tốt hơn *k* = 0,6. Để so sánh: nếu giá chỉ đi ngẫu nhiên với phương sai tỷ lệ theo khối lượng, hoàn toàn không có tác động lệnh, hồi quy vẫn cho *k* ≈ √(2/π) ≈ 0,80. Mức *k* hiệu chuẩn được (≈ 0,68) vì vậy không phải bằng chứng đã đo được tác động thị trường; nó chỉ dùng để so sánh tương đối giữa các mã. Kyle λ (1985) trên nến 1 phút và Amihud (2002) trên nến ngày được dùng làm thước đo thanh khoản bổ sung.
 
 **Tổng chi phí** = nửa spread + tác động thị trường, quy đổi sang VND theo giá trị lệnh.
 
-**Lịch chia lệnh.** Hồ sơ khối lượng là trung vị tỷ trọng khối lượng theo khung 15 phút qua các phiên. Lịch VWAP phân bổ lệnh theo hồ sơ này; lịch POV giới hạn khối lượng mỗi khung theo trần tỷ lệ tham gia.
+**Lịch chia lệnh.** Khối lượng lệnh được làm tròn về lô 100 một lần và dùng chung cho mọi phép tính. Hồ sơ khối lượng là trung vị tỷ trọng khối lượng theo khung 15 phút qua các phiên. Lịch VWAP phân bổ lệnh theo hồ sơ này, chia lô theo phương pháp phần dư lớn nhất nên mọi lệnh con là bội số 100. VWAP không có trần tham gia; giao diện cảnh báo khi một khung vượt trần đã chọn. Lịch POV giới hạn khối lượng mỗi khung theo trần tỷ lệ tham gia và báo phần chưa thể hoàn tất.
+
+**Kết hợp dữ liệu realtime.** Ba tỷ số hôm nay/bình thường, tính từ nến 1 phút của phiên đang phân tích tới thời điểm phân tích và các phiên trước đó: khối lượng đã khớp so với ADV × tỷ trọng khối lượng thường thấy tới cùng giờ; độ lệch chuẩn lợi suất 1 phút so với trung vị các phiên trước; spread ước lượng từ nến so với trung vị các phiên trước. Đầu phiên dữ liệu còn ít nên mỗi tỷ số được co về 1 theo dạng tỷ số^w, với w tăng tuyến tính tới 1 khi đã qua 30% khối lượng thường thấy của phiên (khối lượng), 120 lợi suất 1 phút (biến động) hoặc 60 nến khớp lệnh liên tục (spread); tỷ số cũng được giới hạn trong khoảng hợp lý. Công thức chi phí giữ nguyên, chỉ thay đầu vào: giá hiện tại, ADV × tỷ số khối lượng, σ × tỷ số biến động, spread nền × tỷ số spread. Lịch nhiều phiên dùng khối lượng kỳ vọng đã điều chỉnh cho phần còn lại của phiên đang diễn ra và bình quân lịch sử cho các phiên sau.
 
 **Ngưỡng quy mô** theo Q/ADV: dưới 1%, 1–5%, 5–20% và trên 20% (Kissell 2013), dùng để gợi ý khung thời gian thực thi.
 
-**Kiểm chứng.** Tách tập theo thời gian, đo sai số ngoài mẫu của *k*. So sánh chi phí khi rải lệnh theo lịch VWAP với khi dồn toàn bộ lệnh vào một thời điểm, đối chiếu với VWAP ngày và VWAP chính thức của SSI.
+**Kiểm chứng.** (1) Spread: sai số của ước lượng thô trong mẫu, và sai số ngoài mẫu theo ngày của spread sau hiệu chỉnh. (2) *k*: tách tập theo thời gian, đo sai số ngoài mẫu. (3) Lịch chia lệnh: mô phỏng rải theo lịch VWAP và dồn toàn bộ lệnh vào đầu phiên, đo độ lệch so với VWAP ngày (tracking error) và tỷ lệ khớp. Mô phỏng giả định khớp tại VWAP từng khung và không có phản ứng giá do chính lệnh. Vì vậy kết quả cho biết lịch bám benchmark tốt đến đâu, **không phải số bps tiết kiệm được khi giao dịch thật**. Ở các mã thanh khoản mỏng, lịch rải còn khớp được ít hơn dồn lệnh.
 
 ## Kiểm thử
 
@@ -346,7 +370,7 @@ với *k* mặc định 0,6 và được hiệu chuẩn lại từ dữ liệu b
 pytest -q
 ```
 
-Kết quả mong đợi: `84 passed`. Bộ kiểm thử bao phủ các hàm tài chính (spread, ước lượng spread, ăn sổ lệnh, tác động, hồ sơ khối lượng, lịch, mô phỏng), quy tắc làm sạch và lưu trữ dữ liệu, việc đóng gói và kiểm chứng bộ dữ liệu, cùng các cơ chế an toàn của bộ thu. Bộ kiểm thử dùng dữ liệu tổng hợp, không gọi mạng và không cần tải bộ dữ liệu.
+Kết quả mong đợi: `115 passed`. Bộ kiểm thử bao phủ các hàm tài chính (spread, ước lượng spread, ăn sổ lệnh, tác động, hồ sơ khối lượng, lịch, mô phỏng), quy tắc làm sạch và lưu trữ dữ liệu, việc đóng gói và kiểm chứng bộ dữ liệu, các cơ chế an toàn của bộ thu (dừng đúng giờ, giữ dữ liệu khi ghi DB lỗi, dừng gọn khi luồng realtime hỏng), cùng chế độ realtime (không dùng nến sau thời điểm phân tích, chỉ dùng lịch sử trước phiên, co tỷ số đầu phiên, lịch nhiều phiên). Bộ kiểm thử dùng dữ liệu tổng hợp, không gọi mạng và không cần tải bộ dữ liệu.
 
 ## Xử lý sự cố
 
@@ -402,10 +426,12 @@ Chạy giao diện ở cổng khác: `streamlit run src/app/streamlit_app.py --s
 
 - HOSE chỉ công bố 3 mức giá tốt nhất, nên mô hình chỉ đo được thanh khoản **nhìn thấy**. Lệnh ẩn, giao dịch thỏa thuận và lô lẻ nằm ngoài phạm vi.
 - Sổ lệnh lịch sử không có sẵn qua API, chỉ thu được theo thời gian thực. Số phiên sổ lệnh vì vậy giới hạn ở những ngày đã tự thu.
-- Bộ dữ liệu phát hành là ảnh chụp tại một thời điểm. Giao diện hiển thị dữ liệu tới phiên cuối cùng trong bộ dữ liệu, không cập nhật theo thời gian thực.
-- Spread ước lượng từ nến có sai số. Sai số này được đo và công bố trong `report/evidence/spread_accuracy.csv`.
-- Hệ số *k* được hiệu chuẩn từ khối lượng gộp theo khung thời gian, không phải từ lệnh của một nhà đầu tư cụ thể, nên có xu hướng cao hơn thực tế.
-- Mô phỏng dùng dữ liệu quá khứ và không tính đến phản ứng của thị trường với chính lệnh của người dùng.
+- Bộ dữ liệu phát hành là ảnh chụp tại một thời điểm. Chế độ realtime bổ sung dữ liệu của phiên đang diễn ra nhưng chỉ ở mức nến 1 phút qua REST: sổ lệnh realtime cần luồng WebSocket có OTP nên không dùng trong giao diện. ADV, σ và hồ sơ khối lượng vẫn lấy từ các phiên đã lưu, nên càng xa phiên cuối của bộ dữ liệu thì càng nên chạy `python scripts/fetch_history.py` (không cần OTP) để cập nhật.
+- Spread ước lượng từ nến có sai số, lớn nhất ở nhóm thanh khoản thấp. Sai số trong mẫu ở `report/evidence/spread_accuracy.csv`, ngoài mẫu sau hiệu chỉnh ở `report/evidence/spread_oos.csv`.
+- Hệ số *k* hiệu chuẩn là proxy từ khối lượng toàn thị trường theo khung thời gian, không phải tác động đo từ lệnh của một nhà đầu tư cụ thể. Nó không chứng minh được đã đo tác động thị trường thực.
+- Mô phỏng chia lệnh dùng dữ liệu quá khứ và không tính đến phản ứng của thị trường với chính lệnh của người dùng. Nó đo độ bám VWAP, không đo chi phí tiết kiệm được.
+- Sổ lệnh và mục "khớp ngay" là ảnh chụp đã lưu, có ghi thời điểm, không phải giá hiện tại.
+- Trần/sàn hiển thị được suy từ giá đóng cửa phiên trước và biên độ thường (±7% HOSE, ±10% HNX). Ngày đầu niêm yết, ngày giao dịch không hưởng quyền hoặc biên độ đặc biệt có thể hiển thị sai; giá trị này chỉ dùng để tô màu bảng giá.
 
 Mọi con số do công cụ đưa ra là **ước lượng có sai số**, không phải cam kết về chi phí thực tế.
 

@@ -21,6 +21,16 @@ Giới hạn tần suất REST tự đặt **4 yêu cầu/giây** (`REST_RATE_LI
 SSI chỉ cho **một phiên đăng nhập trên mỗi API key** → mọi script dùng lại phiên lưu ở `storage/token.json` (tự gia hạn
 bằng refresh token) thay vì đăng nhập mới, để không làm rớt phiên streaming đang chạy.
 
+## Các phiên sổ lệnh trong DB
+
+Tất cả các phiên được thu qua WebSocket của SSI FastConnect.
+
+| Phiên | Mã có sổ lệnh | Khớp lệnh |
+|---|---|---|
+| 04, 06, 09–13/11/2026 | 97 mã HOSE | không có |
+| 17/11 | 49 mã từ 09:29; 124 mã từ 11:12 | có |
+| 18/11 trở đi | 124 mã, cả phiên | có |
+
 ## Lược đồ SQLite (`storage/market.db`)
 
 Mọi `ts` là ISO-8601 múi giờ **Asia/Ho_Chi_Minh** (`2026-11-17T09:15:03+07:00`); `trading_date` dạng `YYYY-MM-DD`; giá VND, khối lượng cổ phiếu.
@@ -32,20 +42,26 @@ Mọi `ts` là ISO-8601 múi giờ **Asia/Ho_Chi_Minh** (`2026-11-17T09:15:03+07
 | `bars_1m` | symbol, ts, trading_date, open, high, low, close, volume, value | (symbol, ts) |
 | `daily` | symbol, trading_date, open, high, low, close, volume, value, vwap (chính thức) | (symbol, trading_date) |
 | `spread_daily` | symbol, trading_date, source ('quote' thật / 'est' ước lượng), spread_bps, n_obs, tick_bps, ar_bps, cs_bps | (symbol, trading_date, source) |
-| `collector_log` | ts, event (start/heartbeat/connection/stream_error/db_error/stop/history_*), detail | — |
+| `collector_log` | ts, event (start / heartbeat / connection / data_gap / stream_failed / stream_error / db_error / db_recovered / stop / history_* / spread_recomputed), detail | — |
 
 ## Chất lượng dữ liệu — cách xử lý
 
 | Tình huống | Xử lý (mã nguồn) |
 |---|---|
+| Kyle λ không xác định | dòng lệnh có dấu không biến thiên (mã nằm trần/sàn cả kỳ) → λ = NaN thay vì lỗi ma trận suy biến |
 | Thiếu trường / sai kiểu | `to_float` → NULL; tin không có giá/khối lượng hoặc sổ lệnh trống → bỏ, đếm `dropped` (`data/cleaning.py`) |
 | Giá dạng chữ (ATO/ATC) | không phải số → bỏ tin |
 | Nhiều định dạng thời gian | `parse_any_ts`: epoch s/ms, chuỗi ngày giờ, chỉ giờ → ISO +07:00; lệch vào tương lai → loại |
 | Trùng lặp | băm nội dung `msg_hash` + `INSERT OR IGNORE`; nến dùng khóa chính (upsert) |
 | Đến muộn | `received_at − ts` > 30s → đếm `late`, ghi vào heartbeat |
-| Mất kết nối | SDK tự kết nối lại; mọi sự kiện kết nối ghi vào `collector_log`; >120s không có tin → cảnh báo |
+| Mất kết nối | SDK tự kết nối lại; mọi sự kiện kết nối ghi vào `collector_log`; khi nối lại ghi `data_gap` (số giây mất dữ liệu); >120s không có tin → cảnh báo |
+| Luồng realtime hỏng hẳn | SDK báo trạng thái `failed` (vd. phiên cần OTP mới) → bộ thu dừng ngay, ghi `stream_failed`, ghi nốt bộ đệm; `run_daily.py` vẫn chờ tới giờ đóng cửa rồi kéo lịch sử. Giao diện hiện "Luồng realtime lỗi" màu đỏ |
+| Ghi DB lỗi (`database is locked`…) | lô chỉ bị xóa khỏi bộ nhớ sau khi SQLite commit; lô lỗi được ghi lại ở lần flush sau (an toàn nhờ `msg_hash` + INSERT OR IGNORE); ghi `db_error` / `db_recovered`. Bộ đệm chờ có trần 500.000 tin mỗi loại, vượt thì bỏ tin cũ nhất và đếm `lost`. Lỗi khi ghi nhật ký không làm chết luồng ghi |
+| Trạng thái "đang nhận" | chỉ hiển thị khi bộ thu còn heartbeat **và** có quote/khớp lệnh mới trong 3 phút (`data/status.py`); heartbeat mà không có tin → "chưa có tin mới N phút" |
 | Ngoài giờ giao dịch | `assign_bin` trả NaN → không vào hồ sơ khối lượng |
 | Sổ chéo (Ask < Bid) | loại khi tính spread |
-| Phiên định kỳ ATO/ATC | spread chỉ tính trong khớp lệnh liên tục (09:15–11:29, 13:00–14:29) |
+| Phiên định kỳ ATO/ATC | spread chỉ tính trong khớp lệnh liên tục theo sàn: HOSE 09:15–11:29, HNX 09:00–11:29; chiều 13:00–14:29 |
 | Phiên thu thiếu | ngày có < 300 quote/mã không được coi là spread thật (dùng ước lượng) |
+| Mã ngoài rổ | DGC, HAH (rổ 49 mã chạy thử sáng 17/11) còn trong DB; `in_universe()` loại khỏi giao diện và bằng chứng |
+| Sổ lệnh đã cũ | sổ lệnh mới nhất cũ hơn 2 phút → giao diện ghi "ảnh chụp lịch sử lúc …" thay vì "khớp ngay" |
 | OTP không được duyệt | `run_daily.py` bỏ qua phần realtime, vẫn kéo lịch sử sau 15:05; ghi `realtime_skipped` vào log |

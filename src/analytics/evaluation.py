@@ -2,8 +2,11 @@
 
 1. Hiệu chuẩn k:  tách theo thời gian (train = các phiên đầu, test = các phiên sau),
                   so MAE dự báo |lợi suất bin| của k hiệu chuẩn với k mặc định 0.6.
-2. Giá trị chia lệnh: trên từng phiên test, mô phỏng (a) lịch VWAP và (b) dồn lệnh ở bin đầu;
-                  đo trượt giá so với VWAP ngày. Kỳ vọng: (a) bám VWAP tốt hơn (b) và ít phân tán hơn.
+2. Mô phỏng chia lệnh: trên từng phiên test, mô phỏng (a) lịch VWAP và (b) dồn lệnh ở bin đầu;
+                  đo độ lệch giá khớp so với VWAP ngày (tracking error) và tỷ lệ khớp.
+   Giới hạn: lệnh được giả định khớp tại VWAP của từng khung, tối đa 25% KL khung, KHÔNG có phản ứng giá do
+   chính lệnh. Vì lịch VWAP được dựng để bám hồ sơ khối lượng, việc nó bám VWAP ngày sát hơn là điều kỳ vọng
+   theo thiết kế — kết quả cho biết độ bám benchmark, không phải số bps tiết kiệm trên thị trường thật.
 """
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ import pandas as pd
 
 from data.storage import Storage
 from finance.impact import DEFAULT_K, average_daily_volume, daily_volatility
-from finance.schedule import vwap_schedule
+from finance.schedule import round_order_qty, vwap_schedule
 from finance.simulate import simulate_execution
 from finance.volume_profile import intraday_volume_profile
 
@@ -68,7 +71,7 @@ def schedule_value_test(storage: Storage, symbol: str, order_frac_adv: float = 0
         adv = average_daily_volume(hist)
         if not adv > 0:
             continue
-        qty = max(100.0, round(order_frac_adv * adv / 100) * 100)
+        qty = round_order_qty(order_frac_adv * adv)
         sched = vwap_schedule(qty, profile, "09:00", "14:45")
         day = bars[bars["trading_date"] == d]
         off = daily.loc[daily["trading_date"] == d, "vwap"] if "vwap" in daily else pd.Series(dtype=float)

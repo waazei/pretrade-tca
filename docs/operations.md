@@ -30,6 +30,8 @@ Cần một tài khoản chứng khoán SSI đã đăng ký dịch vụ FastConn
 
 **OTP.** Streaming yêu cầu OTP: mở app SSI iBoard và duyệt yêu cầu đăng nhập (Smart OTP), hoặc gõ mã SMS vào cửa sổ lệnh. Phiên được lưu ở `storage/token.json` và tự gia hạn, nên các script chạy sau trong ngày không cần OTP nữa.
 
+**Khi luồng realtime báo lỗi.** Nếu SDK không tự kết nối lại được (thường là phiên cần OTP mới), bộ thu dừng ngay và ghi `stream_failed` vào `collector_log`; giao diện hiện "Luồng realtime lỗi" màu đỏ. `run_daily.py` vẫn chờ tới giờ đóng cửa để kéo lịch sử. Muốn thu tiếp phần còn lại của phiên: xóa `storage/token.json`, chạy lại `python scripts/run_daily.py` và duyệt OTP. Khoảng dữ liệu bị mất nằm giữa sự kiện `stream_failed` và `start` kế tiếp; các lần rớt mạng ngắn được ghi ở `data_gap`.
+
 **Một phiên trên mỗi API key.** Trong lúc `run_daily.py` đang thu (9:00–15:05), không chạy thêm script SSI nào khác; phiên mới có thể làm phiên đang thu bị đăng xuất.
 
 **An toàn khi dừng.** Bộ thu chạy trong một luồng riêng; luồng chính tự canh giờ dừng. Nếu bộ thu không dừng trong 90 giây sau 15:05, chương trình ghi stack của các luồng vào log, ghi nốt dữ liệu đệm rồi vẫn chạy bước sau đóng cửa. Nhật ký mỗi ngày ở `logs/run_daily_YYYYMMDD.log`.

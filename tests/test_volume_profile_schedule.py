@@ -1,7 +1,8 @@
 import pandas as pd
 import pytest
 
-from finance.schedule import pov_schedule, recommend_horizon, required_participation, vwap_schedule
+from finance.schedule import (participation_breaches, pov_schedule, recommend_horizon, required_participation,
+                              round_order_qty, vwap_schedule)
 from finance.volume_profile import assign_bin, intraday_volume_profile, profile_window, session_bins, u_shape_score
 
 
@@ -63,12 +64,52 @@ def test_vwap_schedule_conserves_qty_and_lots(bars_3days):
     p = intraday_volume_profile(bars_3days)
     s = vwap_schedule(123_400, p, "09:00", "15:00")
     assert s["qty"].sum() == pytest.approx(123_400)
-    assert (s["qty"][:-1] % 100 == 0).all()  # mọi lệnh con (trừ bin cuối) tròn lô
+    assert (s["qty"] % 100 == 0).all()  # mọi lệnh con tròn lô, kể cả bin cuối
+
+
+@pytest.mark.parametrize("qty", [100, 1_500, 5_000, 731_300])
+def test_vwap_largest_remainder_does_not_dump_into_last_bin(bars_3days, qty):
+    """Mỗi bin lệch khỏi share × Q không quá 1 lô (trước đây phần dư của mọi bin dồn vào bin cuối)."""
+    p = intraday_volume_profile(bars_3days)
+    s = vwap_schedule(qty, p, "09:00", "15:00")
+    assert s["qty"].sum() == pytest.approx(qty)
+    assert ((s["qty"] - s["share"] * qty).abs() < 100 + 1e-9).all()
 
 
 def test_vwap_schedule_invalid_qty(bars_3days):
+    p = intraday_volume_profile(bars_3days)
     with pytest.raises(ValueError):
-        vwap_schedule(0, intraday_volume_profile(bars_3days), "09:00", "15:00")
+        vwap_schedule(0, p, "09:00", "15:00")
+    with pytest.raises(ValueError):
+        vwap_schedule(10_050, p, "09:00", "15:00")   # lẻ lô → phải qua round_order_qty trước
+
+
+def test_round_order_qty():
+    assert round_order_qty(731_261.88) == 731_300      # 20 tỷ / 27.350đ
+    assert round_order_qty(10_049) == 10_000 and round_order_qty(10_050) == 10_100   # nửa lô → làm tròn lên
+    assert round_order_qty(12) == 100                  # tối thiểu 1 lô
+    with pytest.raises(ValueError):
+        round_order_qty(0)
+
+
+def test_same_q_for_vwap_and_pov(bars_3days):
+    """Q đã chuẩn hóa → VWAP và POV (đủ thanh khoản) cùng hoàn tất đúng một khối lượng, đều tròn lô."""
+    p = intraday_volume_profile(bars_3days)
+    q = round_order_qty(10_050)
+    v = vwap_schedule(q, p, "09:00", "15:00")
+    pov = pov_schedule(q, p, 0.5, "09:00", "15:00")
+    assert v["qty"].sum() == pov["qty"].sum() == q
+    assert pov["remaining"].iloc[-1] == 0 and (pov["qty"] % 100 == 0).all()
+
+
+def test_participation_breaches(bars_3days):
+    p = intraday_volume_profile(bars_3days)
+    tot = p["mean_volume"].sum()
+    small = vwap_schedule(round_order_qty(0.05 * tot), p, "09:00", "15:00")
+    assert participation_breaches(small, p, 0.20).empty
+    big = vwap_schedule(round_order_qty(0.5 * tot), p, "09:00", "15:00")
+    over = participation_breaches(big, p, 0.20)
+    assert len(over) == len(big) and (over["rate"] > 0.2).all()
 
 
 def test_pov_schedule_caps_and_remaining(bars_3days):

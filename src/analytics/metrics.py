@@ -57,7 +57,7 @@ def compute_symbol_metrics(storage: Storage, symbol: str,
     sigma = impact.daily_volatility(daily)
     kyle = impact.kyle_lambda(bars)
 
-    sc = choose_spread(storage, symbol, cal or SpreadCalibration(None, {"tất cả": 1.0}, 0), adv_val)
+    sc = choose_spread(storage, symbol, cal or SpreadCalibration(None, {"tất cả": 0.0}, 0), adv_val)
     sp = sc.spread_bps
 
     return SymbolMetrics(
@@ -72,9 +72,10 @@ def compute_symbol_metrics(storage: Storage, symbol: str,
     )
 
 
-def latest_book_cost(storage: Storage, symbol: str, side: str, qty: float) -> dict | None:
-    """Chi phí nếu ăn sổ lệnh NGAY theo quote gần nhất (hoặc None nếu chưa có quote)."""
-    q = spread.add_spread_columns(storage.load_latest_quote(symbol))
+def latest_book_cost(storage: Storage, symbol: str, side: str, qty: float,
+                     quote: pd.DataFrame | None = None) -> dict | None:
+    """Chi phí nếu ăn sổ lệnh NGAY theo quote gần nhất, hoặc theo `quote` truyền vào (None nếu chưa có quote)."""
+    q = spread.add_spread_columns(storage.load_latest_quote(symbol) if quote is None else quote)
     if q.empty:
         return None
     row = q.iloc[-1]

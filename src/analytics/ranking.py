@@ -7,6 +7,7 @@ import pandas as pd
 from data.storage import Storage
 from finance import spread as sp
 from finance.impact import DEFAULT_K, estimate_cost, liquidity_tier
+from finance.schedule import round_order_qty
 from finance.volume_profile import assign_bin
 
 from .metrics import compute_symbol_metrics
@@ -25,7 +26,7 @@ def cost_to_trade_table(storage: Storage, symbols: list[str], order_value_vnd: f
         if not m.last_price or np.isnan(m.adv):
             rows.append({"symbol": s, "error": "thiếu dữ liệu ngày/giá"})
             continue
-        qty = order_value_vnd / m.last_price
+        qty = round_order_qty(order_value_vnd / m.last_price)   # cùng quy tắc lô 100 như màn hình chính
         est = estimate_cost(qty, m.adv, m.sigma_daily, m.half_spread_bps, k)
         rows.append({
             "symbol": s, "last_price": m.last_price, "qty": qty,
