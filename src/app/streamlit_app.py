@@ -134,6 +134,13 @@ st.markdown(f"""
 .live-strip b {{ color:{INK}; font-weight:600; }}
 .live-strip.warn {{ border-color:{REF}66; background:#FBF6EA; }}
 .note.warn {{ border-left-color:{REF}; background:#FBF6EA; }}
+.ways {{ display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:8px 0 4px 0; }}
+.way {{ border:1px solid {LINE}; border-top:4px solid {ACCENT}; border-radius:6px; padding:10px 14px; background:{SURF};
+        font-size:13px; line-height:1.55; color:{INK}; }}
+.way.alt {{ border-top-color:{DOT}; }}
+.way h4 {{ margin:0 0 4px 0; font-size:14px; font-weight:600; color:{INK}; }}
+.way .fit {{ color:{MUTED}; font-size:12.5px; margin-top:4px; }}
+@media (max-width: 900px) {{ .ways {{ grid-template-columns:1fr; }} }}
 
 /* sổ lệnh */
 table.book {{ width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:13px; }}
@@ -233,13 +240,6 @@ def basket_table(db_path: str, order_value: float, k: float, cal_json: str, univ
     stg = Storage(db_path)
     return cost_to_trade_table(stg, in_universe(stg.symbols(), Path(universe_path)), order_value, k,
                                SpreadCalibration.load(SPREAD_CAL_PATH))
-
-
-@st.cache_data(ttl=3600, show_spinner="Đang hiệu chuẩn k từ nến 1 phút…")
-def calibrated_k(db_path: str, universe_path: str) -> tuple[float, int, float]:
-    stg = Storage(db_path)
-    c, _ = calibrate(stg, in_universe(stg.symbols(), Path(universe_path)))
-    return float(c.k_ols), int(c.n_obs), float(c.r2)
 
 
 @st.cache_data(ttl=3600, show_spinner="Đang kiểm định spread ngoài mẫu…")
@@ -374,7 +374,7 @@ default_sym = symbols.index("TCB") if "TCB" in symbols else 0
 symbar_slot = st.empty()           # dòng thông tin mã nằm trên ba cột nhưng phụ thuộc mã chọn trong phiếu lệnh
 c_ticket, c_cost, c_book = st.columns([0.95, 1.75, 1.05], gap="small")
 
-TICKET_KEYS = ("side", "symbol", "order_bn", "custom_win", "w_start", "w_end", "n_sess", "p_mode", "p_manual", "use_cal")
+TICKET_KEYS = ("side", "symbol", "order_bn", "custom_win", "w_start", "w_end", "n_sess", "p_mode", "p_manual")
 bins = session_bins() + ["15:00"]
 
 
@@ -406,10 +406,6 @@ def ticket_form() -> None:
         st.slider("Tối đa % khối lượng thị trường mỗi 15 phút", 5, 50, 20, 5, key="p_manual",
                   help="Giới hạn tham gia (POV): mỗi lệnh con không vượt tỷ lệ này so với khối lượng "
                        "khớp của thị trường trong cùng khung 15 phút.")
-    st.toggle("Dùng hệ số k hiệu chuẩn (proxy)", value=False, key="use_cal",
-              help="Mặc định k = 0,6 theo tài liệu. Bật để dùng k hồi quy |lợi suất 15 phút| theo khối lượng "
-                   "toàn thị trường từ nến 1 phút. Đây là proxy (quan hệ biến động–khối lượng), không phải "
-                   "tác động đo trực tiếp từ lệnh thật của một nhà đầu tư.")
     cur = {key: st.session_state.get(key) for key in TICKET_KEYS}
     if "applied" not in st.session_state:          # lần mở đầu tiên: phân tích ngay với thông số mặc định
         st.session_state["applied"] = cur
@@ -441,17 +437,12 @@ w_end = P.get("w_end") or SESSION_END
 n_sess = int(P.get("n_sess") or 1)
 p_mode = P.get("p_mode") or "Cân bằng"
 p_manual = float(P.get("p_manual") or 20) / 100
-use_cal = bool(P.get("use_cal"))
 
+# k cố định theo tài liệu. k hiệu chuẩn chỉ là proxy biến động–khối lượng và ngoài mẫu không dự báo tốt hơn
+# (tab Kiểm chứng), nên không còn là lựa chọn trên giao diện.
 k, k_note = DEFAULT_K, "k = 0,6 theo tài liệu"
-if use_cal:
-    try:
-        k_cal, n_obs, r2 = calibrated_k(str(DB_PATH), str(settings.universe_path))
-        if np.isfinite(k_cal) and k_cal > 0:
-            k = float(np.clip(k_cal, 0.1, 3.0))
-            k_note = f"k = {vn(k, 2)} hiệu chuẩn proxy trên {vn(n_obs)} quan sát (R² {vn(r2, 2)})"
-    except Exception as exc:  # noqa: BLE001
-        k_note = f"không hiệu chuẩn được ({exc}), dùng k = 0,6"
+K_LOW, K_HIGH = 0.3, 1.0   # kịch bản thấp/cao của k trong tài liệu (độ nhạy giả định, không phải khoảng tin cậy)
+EXTRAP_ADV = 0.20          # trên 20% ADV ("rất lớn", Kissell 2013): cảnh báo mô hình đang ngoại suy
 
 try:
     m = compute_symbol_metrics(storage, symbol, spread_cal)
@@ -628,7 +619,9 @@ with symbar_slot.container():
 with c_cost:
     with st.container(border=True, key="p_cost"):
         panel_head("Chi phí ước tính")
-        rank_txt = f"Rẻ thứ {pos[0] + 1}/{len(ranked)} mã trong rổ" if len(pos) else ""
+        # thứ hạng so cùng một cơ sở: chi phí của mọi mã tính trên dữ liệu đã lưu (không phải con số realtime ở trên)
+        _cut = f" theo dữ liệu đã lưu tới {pd.Timestamp(str(_last_bar_day)):%d/%m}" if _last_bar_day else ""
+        rank_txt = f"Rẻ thứ {pos[0] + 1}/{len(ranked)} mã trong rổ{_cut}" if len(pos) else ""
         if snap is not None:
             src_txt = "SSI" if snap.source == "ssi" else "phiên gần nhất đã lưu"
             head = (f'Chưa lấy được dữ liệu từ SSI ({live_fallback}), đang dùng phiên gần nhất đã lưu. '
@@ -664,6 +657,8 @@ with c_cost:
 <div class="split"><div style="width:{sh:.1f}%;background:{ACCENT}"></div><div style="width:{100 - sh:.1f}%;background:{REF}"></div></div>
 <div class="split-legend"><span><i style="background:{ACCENT}"></i>Nửa spread <b>{vn(hs_, 1)} bps</b></span>
 <span><i style="background:{REF}"></i>Tác động thị trường <b>{vn(im_, 1)} bps</b></span></div>
+<div class="sub" style="margin-top:4px">Nếu tác động thực tế thấp hoặc cao hơn giả định (k từ {vn(K_LOW, 1)} tới {vn(K_HIGH, 1)}):
+  <b>{vn(hs_ + im_ * K_LOW / k, 1)}–{vn(hs_ + im_ * K_HIGH / k, 1)} bps</b></div>
 <div class="grid4">
   <div><b>{vn(est.participation_of_adv * 100, 2)}%</b>Lệnh / KL ngày</div>
   <div><b>{liquidity_tier(est.participation_of_adv).split(' (')[0].capitalize()}</b>Quy mô lệnh</div>
@@ -695,9 +690,13 @@ with c_cost:
 
         bk = latest_book_cost(storage, symbol, side_key, qty, quote=book if not book.empty else None)
         warn = bk is not None and bk["result"].unfilled_qty > 0
-        st.markdown(f'<div class="note{" warn" if warn or (plan and plan["left"] > 0) else ""}"><b>{rec_sentence}</b>'
+        too_big = np.isfinite(est.participation_of_adv) and est.participation_of_adv > EXTRAP_ADV
+        st.markdown(f'<div class="note{" warn" if warn or too_big or (plan and plan["left"] > 0) else ""}"><b>{rec_sentence}</b>'
                     + ('.' if plan else f' ({rec_window}).')
                     + (' Sổ lệnh đang hiển thị không đủ cho cả lệnh; nên chia lệnh theo lịch ở tab bên dưới.' if warn else '')
+                    + (f' Lệnh bằng {vn(est.participation_of_adv * 100, 1)}% khối lượng ngày, vượt {EXTRAP_ADV:.0%}: công thức '
+                       'tác động đang được dùng ngoài vùng lệnh thường gặp nên chi phí có thể sai nhiều, chỉ nên xem '
+                       'như mức tham khảo và chia lệnh qua nhiều phiên.' if too_big else '')
                     + '</div>', unsafe_allow_html=True)
         # Không tự tải lại cả trang (gây giật, mất chỗ đang xem): giá và sổ lệnh tự cập nhật ở các ô riêng,
         # còn chi phí và lịch chia lệnh tính lại khi người dùng đổi thông số hoặc bấm nút này.
@@ -803,37 +802,79 @@ with st.container(border=True, key="p_tabs"):
         where0 = "phiên kế tiếp" if snap.next_session else f"phiên {pd.Timestamp(snap.session_date):%d/%m}"
         span = (f" đến {'hết phiên' if plan['end'] == SESSION_END else plan['end']}" if plan["n"] == 1
                 else f", trải trên {plan['n']} phiên")
-        basis = ("Phiên phân tích đã đóng cửa nên lịch bắt đầu từ phiên kế tiếp, dùng khối lượng bình quân lịch sử."
+        basis = ("Phiên hôm nay đã đóng cửa nên lịch bắt đầu từ phiên kế tiếp, dùng lượng giao dịch bình quân lịch sử."
                  if snap.next_session else
-                 f"Khối lượng kỳ vọng của phần còn lại phiên này nhân {vn(snap.volume_ratio, 2)} (thanh khoản hôm nay so với "
-                 "bình thường); các phiên sau dùng mức bình quân lịch sử.")
-        st.markdown(f'<p class="chart-sub">Rải {vn(qty)} cổ phiếu {symbol} từ {plan["start"]} {where0}{span}. {basis}</p>',
-                    unsafe_allow_html=True)
-        a, b = st.columns([2.3, 1], gap="large")
+                 f"Lượng giao dịch dự kiến của phần còn lại phiên này đã điều chỉnh theo thanh khoản hôm nay (bằng "
+                 f"{vn(snap.volume_ratio, 2)} lần bình thường); các phiên sau dùng mức bình quân lịch sử.")
+        verb = "mua" if side_key == "buy" else "bán"
+        pv = vn(participation * 100)
+
+        def _when(i: int) -> str:            # "14:45" hoặc "10:30 phiên +1": thời điểm kết thúc của khung i
+            t = (pd.Timestamp(f"2000-01-01 {hz.loc[i, 'bin']}") + pd.Timedelta(minutes=15)).strftime("%H:%M")
+            return t if hz.loc[i, "session"] == 0 else f"{t} ({hz.loc[i, 'phien'].lower()})"
+
+        def _summary(col: str) -> tuple[int, str, str]:
+            idx = hz.index[hz[col] > 0]
+            if len(idx) == 0:
+                return 0, "—", "—"
+            return len(idx), hz.loc[idx[0], "bin"], _when(idx[-1])
+
+        n_v, s_v, e_v = _summary("vwap_qty")
+        n_p, s_p, e_p = _summary("pov_qty")
+        ev0 = hz["expected_volume"].replace(0, np.nan)
+        rate_v = float(np.nanmedian(hz["vwap_qty"] / ev0)) * 100 if n_v else float("nan")
+        st.markdown(
+            f'<p class="chart-title">Nên {verb} {vn(qty)} cổ phiếu {symbol} như thế nào?</p>'
+            f'<p class="chart-sub" style="font-size:13px;color:{INK}">Lệnh lớn không nên đặt một lần vì sẽ đẩy giá. Hệ thống chia '
+            f'lệnh thành nhiều lệnh nhỏ, mỗi lệnh đặt trong một khung 15 phút, bắt đầu từ {hz.loc[hz.index[0], "bin"]} {where0}{span}. '
+            f'Có hai cách chia, bạn chọn một:</p>', unsafe_allow_html=True)
+        left_txt = (f' Hết cửa sổ vẫn còn khoảng <b>{vn(plan["left"])}</b> cổ phiếu chưa {verb} được.'
+                    if plan["left"] > 0 else "")
+        st.markdown(
+            f'<div class="ways">'
+            f'<div class="way"><h4><span style="color:{ACCENT}">■</span> Cách 1: Rải đều theo nhịp thị trường (VWAP)</h4>'
+            f'Chia thành <b>{n_v} lệnh nhỏ</b>, từ {s_v} tới {e_v}. Khung nào thị trường giao dịch sôi động thì đặt nhiều hơn, '
+            f'nên lệnh luôn chỉ chiếm khoảng <b>{vn(rate_v, 1)}%</b> lượng giao dịch của thị trường.'
+            f'<div class="fit">Hợp khi: không gấp, muốn giá {verb} bình quân sát giá trung bình của phiên (VWAP).</div></div>'
+            f'<div class="way alt"><h4><span style="color:{MUTED}">■</span> Cách 2: {verb.capitalize()} nhanh, có giới hạn (POV)</h4>'
+            f'Mỗi 15 phút {verb} tối đa <b>{pv}%</b> lượng giao dịch của thị trường cho tới khi đủ lệnh: chỉ cần '
+            f'<b>{n_p} lệnh</b>, xong lúc <b>{e_p}</b>.{left_txt}'
+            f'<div class="fit">Hợp khi: cần xong sớm, sợ giá chạy trong lúc chờ. Đổi lại dễ đẩy giá hơn ở những khung đầu.</div></div>'
+            f'</div>', unsafe_allow_html=True)
+        a, b = st.columns([2.1, 1.15], gap="large")
         with a:
             xi = list(range(len(hz)))
-            lbl = (hz["phien"] + " " + hz["bin"]).tolist()
+            lbl = (hz["phien"] + ", khung " + hz["bin"]).tolist()
             ev = hz["expected_volume"].replace(0, np.nan)
             cd = np.column_stack([lbl, hz["expected_volume"]])
+            n1, n2 = "Cách 1: rải đều (VWAP)", f"Cách 2: {verb} nhanh (POV, tối đa {pv}%)"
+            st.markdown(f'<p class="chart-title">Số cổ phiếu cần {verb} trong mỗi khung 15 phút</p>'
+                        f'<p class="chart-sub">Mỗi cột là một lệnh nhỏ, đặt trong 15 phút bắt đầu từ giờ ghi ở trục dưới. '
+                        f'Rê chuột vào cột để xem chi tiết.</p>', unsafe_allow_html=True)
             # trên: số cổ phiếu cần đặt mỗi khung (trục tự co theo cỡ lệnh); dưới: lệnh chiếm bao nhiêu % thị trường
-            fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.68, 0.32], vertical_spacing=0.06)
-            fig.add_bar(x=xi, y=hz["vwap_qty"], name="Lệnh con theo lịch VWAP", marker_color=ACCENT, customdata=cd,
+            fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.66, 0.34], vertical_spacing=0.11)
+            fig.add_bar(x=xi, y=hz["vwap_qty"], name=n1, marker_color=ACCENT, customdata=cd,
                         marker_line_width=0, row=1, col=1,
-                        hovertemplate="%{customdata[0]}: %{y:,.0f} cổ phiếu (thị trường kỳ vọng %{customdata[1]:,.0f})<extra></extra>")
-            fig.add_bar(x=xi, y=hz["pov_qty"], name=f"Lịch POV (tối đa {vn(participation * 100)}%)", customdata=cd,
+                        hovertemplate=f"%{{customdata[0]}}<br>Cách 1: {verb} %{{y:,.0f}} cổ phiếu"
+                                      "<br>Thị trường dự kiến khớp %{customdata[1]:,.0f}<extra></extra>")
+            fig.add_bar(x=xi, y=hz["pov_qty"], name=n2, customdata=cd,
                         marker_color=DOT, marker_line_width=0, row=1, col=1,
-                        hovertemplate="%{customdata[0]}: %{y:,.0f} cổ phiếu (thị trường kỳ vọng %{customdata[1]:,.0f})<extra></extra>")
+                        hovertemplate=f"%{{customdata[0]}}<br>Cách 2: {verb} %{{y:,.0f}} cổ phiếu"
+                                      "<br>Thị trường dự kiến khớp %{customdata[1]:,.0f}<extra></extra>")
             r_vwap, r_pov = hz["vwap_qty"] / ev * 100, hz["pov_qty"] / ev * 100
-            fig.add_scatter(x=xi, y=r_vwap, name="VWAP", showlegend=False, customdata=lbl, mode="lines+markers",
+            fig.add_scatter(x=xi, y=r_vwap, name=n1, showlegend=False, customdata=lbl, mode="lines+markers",
                             marker=dict(size=5), line=dict(color=ACCENT, width=2), row=2, col=1,
-                            hovertemplate="%{customdata}: VWAP chiếm %{y:.1f}% thị trường<extra></extra>")
-            fig.add_scatter(x=xi, y=r_pov, name="POV", showlegend=False, customdata=lbl, mode="lines+markers",
+                            hovertemplate="%{customdata}<br>Cách 1 chiếm %{y:.1f}% lượng giao dịch<extra></extra>")
+            fig.add_scatter(x=xi, y=r_pov, name=n2, showlegend=False, customdata=lbl, mode="lines+markers",
                             marker=dict(size=5), line=dict(color=MUTED, width=1.5), row=2, col=1,
-                            hovertemplate="%{customdata}: POV chiếm %{y:.1f}% thị trường<extra></extra>")
+                            hovertemplate="%{customdata}<br>Cách 2 chiếm %{y:.1f}% lượng giao dịch<extra></extra>")
             fig.add_hline(y=participation * 100, row=2, col=1, line=dict(color=AMBER, width=1.5, dash="dot"),
-                          annotation_text=f"giới hạn {vn(participation * 100)}%", annotation_position="top right",
+                          annotation_text=f"giới hạn {pv}%", annotation_position="top right",
                           annotation_font=dict(size=11, color=AMBER))
-            plot_layout(fig, height=440, bargap=0.3, barmode="group")
+            plot_layout(fig, height=470, bargap=0.3, barmode="group")
+            fig.add_annotation(x=0, xref="paper", y=0.335, yref="paper", xanchor="left", yanchor="bottom", showarrow=False,
+                               text="Lệnh của bạn chiếm bao nhiêu % lượng cổ phiếu thị trường giao dịch trong khung "
+                                    f"(vạch vàng: giới hạn {pv}%)", font=dict(size=12, color=INK))
             first = hz.groupby("session").head(1).index.tolist()
             for i in first[1:]:
                 fig.add_vline(x=i - 0.5, line=dict(color=LINE, width=1.5, dash="dash"), row="all", col=1)
@@ -858,48 +899,43 @@ with st.container(border=True, key="p_tabs"):
                              range=[-0.6, len(xi) - 0.4])
             fig.update_xaxes(showticklabels=False, row=1, col=1)
             top = float(np.nanmax([r_vwap.max(), r_pov.max(), participation * 100])) * 1.25
-            fig.update_yaxes(title=dict(text="cổ phiếu / khung", font=dict(color=MUTED, size=12)),
+            fig.update_yaxes(title=dict(text="cổ phiếu", font=dict(color=MUTED, size=12)),
                              rangemode="tozero", tickformat="~s", row=1, col=1)
             fig.update_yaxes(title=dict(text="% thị trường", font=dict(color=MUTED, size=12)), range=[0, top],
                              ticksuffix="%", nticks=4, row=2, col=1)
             fig.update_layout(legend=dict(y=1.04, yanchor="bottom"), margin=dict(l=4, r=8, t=26, b=8))
             st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
-            pv = vn(participation * 100)
-            st.markdown(
-                f'<div class="note" style="font-size:12.5px;line-height:1.55">'
-                f'<b style="color:{ACCENT}">■ Lệnh con theo lịch VWAP</b>: chia lệnh lớn thành nhiều lệnh nhỏ, mỗi khung 15 phút '
-                f'đặt theo tỷ lệ với khối lượng thị trường thường khớp ở khung đó (thị trường khớp nhiều thì đặt nhiều). '
-                f'Mục tiêu là giá khớp bình quân sát giá VWAP của phiên; lệnh chiếm cùng một % thị trường ở mọi khung '
-                f'(đường xanh ở tầng dưới) và kéo dài tới hết cửa sổ.<br>'
-                f'<b style="color:{MUTED}">■ Lịch POV</b> (Percentage of Volume, theo % khối lượng): mỗi khung mua đúng {pv}% '
-                f'khối lượng thị trường cho tới khi đủ lệnh rồi dừng. Xong sớm hơn nên ít chịu rủi ro giá chạy, nhưng dồn '
-                f'lệnh vào đầu cửa sổ nên tác động giá ở các khung đó lớn hơn.<br>'
-                f'<b style="color:{AMBER}">Tầng dưới</b>: mỗi lịch chiếm bao nhiêu % khối lượng thị trường so với giới hạn {pv}%. '
-                f'Đường xanh vượt giới hạn nghĩa là lệnh quá lớn so với thanh khoản của cửa sổ đã chọn.</div>',
-                unsafe_allow_html=True)
+            st.markdown(f'<p class="chart-sub" style="margin-top:2px">{basis} Đây là lịch gợi ý để bạn tự đặt lệnh; '
+                        'hệ thống không gửi lệnh tới sàn.</p>', unsafe_allow_html=True)
         with b:
             over = plan["req"] > participation
+            window = (f"từ giờ tới hết {'phiên kế tiếp' if snap.next_session else 'phiên'}" if plan["n"] == 1
+                      else f"trong {plan['n']} phiên")
             st.markdown(f'<div class="big-stat"><div class="v" style="color:{AMBER if over else INK}">{vn(plan["req"] * 100, 1)}%</div>'
-                        f'<div class="l">khối lượng thị trường cần chiếm để hoàn tất trong {plan["n"]} phiên đã chọn</div></div>',
+                        f'<div class="l">lệnh của bạn so với tổng lượng cổ phiếu {symbol} dự kiến được giao dịch {window}</div></div>',
                         unsafe_allow_html=True)
             if plan["left"] > 0:
-                st.markdown(f'<div class="note warn">Với giới hạn {vn(participation * 100)}% mỗi khung, hết cửa sổ còn khoảng '
-                            f'<b>{vn(plan["left"])}</b> cổ phiếu chưa thực hiện.</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="note warn">Lệnh quá lớn so với thanh khoản: với giới hạn {pv}% mỗi khung, hết cửa sổ '
+                            f'còn khoảng <b>{vn(plan["left"])}</b> cổ phiếu chưa thực hiện. Nên kéo dài thêm phiên, '
+                            'nâng giới hạn hoặc cân nhắc giao dịch thỏa thuận.</div>', unsafe_allow_html=True)
             elif not custom_win and plan["n"] > 1:
                 st.markdown(f'<div class="note">Phần còn lại của {"phiên kế tiếp" if snap.next_session else "phiên này"} '
-                            f'không đủ với giới hạn {vn(participation * 100)}% mỗi khung, nên hệ thống kéo sang '
+                            f'không đủ để {verb} hết mà vẫn giữ giới hạn {pv}% mỗi khung, nên lịch được kéo sang '
                             f'{plan["n"]} phiên.</div>', unsafe_allow_html=True)
             else:
-                st.markdown(f'<div class="note">Giới hạn {vn(participation * 100)}% mỗi khung đủ để hoàn tất trong cửa sổ.</div>',
-                            unsafe_allow_html=True)
-            show = hz[["phien", "bin", "expected_volume", "vwap_qty", "pov_qty"]].assign(
-                expected_volume=hz["expected_volume"].round(-2))
+                st.markdown(f'<div class="note">Lệnh đủ nhỏ để hoàn tất trong cửa sổ mà mỗi khung không vượt {pv}% '
+                            'lượng giao dịch của thị trường.</div>', unsafe_allow_html=True)
+            st.markdown(f'<p class="chart-sub" style="margin-top:10px">Bảng chi tiết: số cổ phiếu cần {verb} ở từng khung</p>',
+                        unsafe_allow_html=True)
+            cols = (["phien"] if plan["n"] > 1 else []) + ["bin", "vwap_qty", "pov_qty", "expected_volume"]
+            show = hz[cols].assign(expected_volume=hz["expected_volume"].round(-2))
             st.dataframe(show, hide_index=True, width="stretch", height=300, column_config={
                 "phien": st.column_config.TextColumn("Phiên"),
-                "bin": st.column_config.TextColumn("Khung"),
-                "expected_volume": st.column_config.NumberColumn("KL kỳ vọng", format="localized"),
-                "vwap_qty": st.column_config.NumberColumn("VWAP", format="localized"),
-                "pov_qty": st.column_config.NumberColumn("POV", format="localized")})
+                "bin": st.column_config.TextColumn("Giờ", width="small"),
+                "expected_volume": st.column_config.NumberColumn("Thị trường", format="localized",
+                                                                 help="Lượng cổ phiếu cả thị trường dự kiến khớp trong khung"),
+                "vwap_qty": st.column_config.NumberColumn("Cách 1 (VWAP)", format="localized"),
+                "pov_qty": st.column_config.NumberColumn("Cách 2 (POV)", format="localized")})
       else:
         st.markdown(f'<p class="chart-sub">Rải {vn(qty)} cổ phiếu {symbol} theo nhịp khối lượng quen thuộc của mã này, '
                     f'trong khung {start_bin}–{end_bin}.</p>', unsafe_allow_html=True)
@@ -991,7 +1027,7 @@ with st.container(border=True, key="p_tabs"):
 
     with t_rank:
         st.markdown(f'<p class="chart-sub">Cùng lệnh {side.lower()} {vn(order_bn, 1)} tỷ đồng đặt vào từng mã, '
-                    f'xếp từ rẻ đến đắt. Đang dùng {k_note}.</p>', unsafe_allow_html=True)
+                    f'xếp từ rẻ đến đắt. Đang dùng {k_note}. Bảng tính trên dữ liệu đã lưu tới {pd.Timestamp(str(_last_bar_day)):%d/%m} cho mọi mã (cùng một cơ sở), nên có thể khác chi phí realtime của mã đang xem.</p>', unsafe_allow_html=True)
         if ranked.empty:
             st.info("Chưa có mã nào đủ dữ liệu để so sánh.")
         else:
@@ -1023,7 +1059,8 @@ with st.container(border=True, key="p_tabs"):
                 with a:
                     st.markdown(f'<div class="big-stat"><div class="v">{vn(main["MAE bps"], 2)} bps</div>'
                                 f'<div class="l">sai số trung bình của spread ước lượng <b>thô</b> (chưa hiệu chỉnh, trong mẫu) '
-                                f'trên {vn(len(pairs))} cặp mã × phiên, tương quan thứ hạng {vn(main.iloc[-1], 2)}</div></div>',
+                                f'trên {vn(len(pairs))} cặp mã × phiên, tương quan thứ hạng {vn(main.iloc[-1], 2)}</div></div>'
+                                '<div style="height:10px"></div>',
                                 unsafe_allow_html=True)
                     compact = acc.iloc[:, [0, 2, -1]].copy()
                     compact.columns = ["Cách ước lượng", "Sai số (bps)", "Spearman"]
@@ -1165,9 +1202,10 @@ with st.container(border=True, key="p_tabs"):
   liên tục. Mã chưa đủ sổ lệnh dùng ước lượng từ nến 1 phút: max(1 bước giá, Abdi & Ranaldo 2017), cộng phần bù
   median(thật − ước lượng) theo nhóm thanh khoản, không thấp hơn 1 bước giá (kiểm định ngoài mẫu ở tab Kiểm chứng).
 - **Tác động thị trường** (Almgren và cộng sự, 2005) = k × biến động ngày × √(khối lượng lệnh / khối lượng bình quân ngày)
-  × 10.000. Đang dùng {k_note}. k hiệu chuẩn là **proxy**: hồi quy |lợi suất khung 15 phút| theo khối lượng toàn thị
-  trường, nên đo quan hệ biến động–khối lượng chứ không đo tác động của một lệnh cụ thể (không có dữ liệu khớp lệnh của
-  nhà đầu tư). Dùng để so sánh tương đối giữa các mã, không phải chi phí bảo đảm.
+  × 10.000, với k = 0,6 theo tài liệu (Bouchaud và cộng sự, 2018; Tóth và cộng sự, 2011). k hiệu chuẩn từ dữ liệu
+  (tab Kiểm chứng) chỉ là **proxy**: hồi quy |lợi suất khung 15 phút| theo khối lượng toàn thị trường, nên đo quan hệ
+  biến động–khối lượng chứ không đo tác động của một lệnh cụ thể, và ngoài mẫu không dự báo tốt hơn k = 0,6. Vì vậy
+  giao diện luôn dùng k = 0,6; kết quả dùng để so sánh tương đối, không phải chi phí bảo đảm.
 - **Lịch VWAP** chia lệnh theo tỷ trọng khối lượng median của từng khung 15 phút. **Giới hạn tham gia** ρ chặn mỗi lệnh con
   không vượt ρ × khối lượng thị trường của khung (lịch POV).
 - **ρ tối ưu** (Almgren & Chriss, 2000): mua với tỷ lệ ρ thì mất q/ρ phiên (q = lệnh / KL ngày). Tác động = k·σ·√ρ, rủi ro

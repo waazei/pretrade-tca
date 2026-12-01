@@ -68,6 +68,6 @@ python scripts/make_snapshot.py
 
 Script sao chép `storage/market.db` bằng `VACUUM INTO` (nội dung giữ nguyên, chỉ dồn trang trống), đối chiếu số dòng từng bảng theo từng phiên giữa bản sao và DB gốc, chạy `PRAGMA quick_check`, rồi nén thành `dist/tca-vn-data.zip` kèm `manifest.json` (số dòng theo phiên, SHA-256 của DB) và `spread_calibration.json`. Không có `.env` hay `token.json` trong file này.
 
-Đăng lên GitHub: vào trang repo → **Releases** → **Draft a new release** → đặt tag (ví dụ `data-2026-11-23`) → kéo thả `dist/tca-vn-data.zip` vào mục *Assets* → **Publish release**. Giữ nguyên tên file `tca-vn-data.zip`, vì `load_snapshot.py` tải từ địa chỉ `releases/latest/download/tca-vn-data.zip`.
+Đăng lên GitHub: vào trang repo → **Releases** → **Draft a new release** → đặt tag (ví dụ `data-2026-11-23`) → kéo thả `dist/tca-vn-data.zip` vào mục *Assets* → **Publish release**. Giữ nguyên tên file `tca-vn-data.zip`. `load_snapshot.py` tải cố định từ bản `data-v1` (`releases/download/data-v1/tca-vn-data.zip`); khi phát hành bộ dữ liệu mới, đổi `RELEASE_URL` trong script cho khớp tag mới.
 
 Nên chạy `python scripts/calibrate.py` trên đúng DB vừa đóng gói và commit thư mục `report/evidence/`, để kết quả người dùng tự tính lại trùng với kết quả trong repo.

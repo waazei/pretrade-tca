@@ -67,7 +67,9 @@ Cost_bps   = half_spread_bps + Impact_bps
 ```
 - σ_daily: độ lệch chuẩn log-return ngày, cửa sổ 20 phiên; ADV: khối lượng bình quân 20 phiên.
 - Dạng hàm √ được ghi nhận bền vững trên nhiều thị trường (Almgren et al. 2005; Tóth et al. 2011; Bouchaud et al. 2018).
-- **k mặc định 0.6**: nằm trong vùng 0.3–1.0 của các nghiên cứu thực nghiệm. Dự án cho phép bật k hiệu chuẩn *proxy* (mục 6).
+- **k = 0.6**: nằm trong vùng 0.3–1.0 của các nghiên cứu thực nghiệm; giao diện luôn dùng giá trị này. k hiệu chuẩn *proxy* (mục 6) chỉ dùng để kiểm chứng, không còn là lựa chọn trên giao diện.
+- **Độ nhạy theo giả định**: ô chi phí hiển thị thêm tổng chi phí khi k = 0.3 và k = 1.0 (tác động tỷ lệ thuận với k). Đây là kịch bản giả định, không phải khoảng tin cậy thống kê.
+- **Cảnh báo ngoại suy**: khi Q/ADV > 20% (hạng "rất lớn", Kissell 2013), lệnh nằm ngoài vùng mà dạng √ thường được ước lượng; giao diện cảnh báo con số chỉ mang tính tham khảo và nên chia lệnh qua nhiều phiên.
 
 **Kyle λ** (1985): OLS `ret_bps_t = α + λ·SignedFlow_t(tỷ VND) + ε` trên nến 1 phút cùng ngày; dấu khối lượng theo
 quy tắc tick (close − open, fallback close − close₋₁). λ cao → giá nhạy với dòng lệnh → thanh khoản kém.
@@ -121,7 +123,7 @@ k_OLS ≈ c·E|Z| = c·√(2/π) ≈ 0,80 và median(y/x) ≈ c·0,674, dù **kh
 median ≈ 0,53 (49.512 quan sát, 26 phiên nến), tức c ≈ 0,79–0,85. Mức này hoàn toàn giải thích được bằng biến động thông thường.
 Walk-forward (18 phiên train 19/10–11/11, 8 phiên test 12/11–23/11) cũng cho thấy k hiệu chuẩn (0,68) dự báo |lợi suất
 khung| ngoài mẫu **không tốt hơn** k = 0,6 mặc định: MAE 26,03 so với 25,62 bps (15.171 quan sát test).
-Vì vậy k hiệu chuẩn chỉ nên đọc là cận trên thô / thước đo so sánh tương đối; mặc định app dùng k = 0,6 theo tài liệu
+Vì vậy k hiệu chuẩn chỉ nên đọc là cận trên thô / thước đo so sánh tương đối; app luôn dùng k = 0,6 theo tài liệu
 (Bouchaud et al. 2018, ch. 12; Tóth et al. 2011).
 
 ## 7. Kiểm chứng (`analytics/evaluation.py`, `scripts/calibrate.py`)
@@ -137,7 +139,7 @@ Vì vậy k hiệu chuẩn chỉ nên đọc là cận trên thô / thước đo
 3. **Spread ước lượng vs thật**: bảng sai số trong mẫu của ước lượng thô, biểu đồ phân tán và bảng sai số **ngoài mẫu** của
    spread sau hiệu chỉnh (tab "Kiểm chứng → Spread ước lượng và thật"; `spread_accuracy.csv`, `spread_oos.csv`).
 4. **Đối chiếu VWAP chính thức** (`securitiesSummary.average_price`): độ lệch VWAP tính từ nến so với VWAP SSI (độ đầy đủ dữ liệu) và trượt giá của lịch so với VWAP chính thức.
-5. **Test tự động** (`pytest`): 124 test cho công thức, bảo toàn khối lượng, làm tròn lô, hiệu chỉnh spread ngoài mẫu,
+5. **Test tự động** (`pytest`): 166 test (kết quả ở `report/evidence/pytest_results.xml`) cho công thức, bảo toàn khối lượng, làm tròn lô, hiệu chỉnh spread ngoài mẫu,
    khung giờ theo sàn, xử lý thiếu dữ liệu/trùng/ngoài giờ, đóng gói dữ liệu, cơ chế dừng của bộ thu, và giả lập lỗi
    (SQLite `database is locked`, lỗi ghi nhật ký, luồng realtime `failed`, rớt mạng rồi nối lại), tỷ lệ tham gia tối ưu, và
    nguồn realtime của giao diện (giới hạn 5 mã, thử kết nối lại, giữ ảnh chụp sổ lệnh qua lần khởi động lại).

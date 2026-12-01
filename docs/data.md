@@ -17,7 +17,7 @@
 Rổ mã: `SYMBOLS` (mã lẻ + tên rổ chỉ số) → `market_data.get_securities_info_by_index` / `get_securities_info`
 → chỉ giữ cổ phiếu 3 chữ cái còn tồn tại → chốt vào `data_sample/universe.json`.
 
-Giới hạn tần suất REST tự đặt **4 yêu cầu/giây** (`REST_RATE_LIMIT`). SDK tự thử lại có backoff và tự kết nối lại WebSocket.
+Giới hạn tần suất REST tự đặt **4 yêu cầu/giây** (`REST_RATE_LIMIT`). Lỗi tạm thời (429, 5xx, mất mạng, hết thời gian chờ) được thử lại tối đa 3 lần với độ trễ 1 → 2 giây, tôn trọng `Retry-After` (tối đa 10 giây); lỗi xác thực không thử lại (`ssi_api/security.py`). SDK tự kết nối lại WebSocket. Khóa API, secret, JWT và token được che (`***`) trong mọi log và trong bảng `collector_log`; `storage/token.json` được ghi nguyên tử với quyền chỉ chủ sở hữu đọc/ghi.
 SSI chỉ cho **một phiên đăng nhập trên mỗi API key** → mọi script dùng lại phiên lưu ở `storage/token.json` (tự gia hạn
 bằng refresh token) thay vì đăng nhập mới, để không làm rớt phiên streaming đang chạy.
 
@@ -51,6 +51,9 @@ Mọi `ts` là ISO-8601 múi giờ **Asia/Ho_Chi_Minh** (`2026-11-17T09:15:03+07
 | Kyle λ không xác định | dòng lệnh có dấu không biến thiên (mã nằm trần/sàn cả kỳ) → λ = NaN thay vì lỗi ma trận suy biến |
 | Thiếu trường / sai kiểu | `to_float` → NULL; tin không có giá/khối lượng hoặc sổ lệnh trống → bỏ, đếm `dropped` (`data/cleaning.py`) |
 | Giá dạng chữ (ATO/ATC) | không phải số → bỏ tin |
+| Số không hữu hạn, giá âm | "nan"/"inf" → NULL; giá ≤ 0, khối lượng/giá trị âm → bỏ bản ghi |
+| Nến bất thường | High < Low, hoặc Open/Close ngoài [Low, High] → bỏ; open/high/low = 0 coi là thiếu (NULL), không coi là giá 0; số nến bị loại ghi vào `collector_log` (`bars_dropped`) |
+| Timestamp hỏng | epoch quá lớn (OverflowError/OSError) hoặc lệch vào tương lai > 1 ngày → bỏ; chuỗi có múi giờ (UTC…) đổi về giờ VN |
 | Nhiều định dạng thời gian | `parse_any_ts`: epoch s/ms, chuỗi ngày giờ, chỉ giờ → ISO +07:00; lệch vào tương lai → loại |
 | Trùng lặp | băm nội dung `msg_hash` + `INSERT OR IGNORE`; nến dùng khóa chính (upsert) |
 | Đến muộn | `received_at − ts` > 30s → đếm `late`, ghi vào heartbeat |

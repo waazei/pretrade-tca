@@ -18,7 +18,8 @@ import _bootstrap  # noqa: F401
 from data.snapshot import SnapshotError, describe, restore_snapshot
 from ssi_api.config import DB_PATH, SPREAD_CAL_PATH
 
-RELEASE_URL = "https://github.com/waazei/pretrade-tca/releases/latest/download/tca-vn-data.zip"
+# Cố định bản phát hành data-v1 (không dùng "latest") để ai tải cũng nhận đúng bộ dữ liệu dùng trong báo cáo.
+RELEASE_URL = "https://github.com/waazei/pretrade-tca/releases/download/data-v1/tca-vn-data.zip"
 
 
 def download(url: str, dest: Path) -> None:

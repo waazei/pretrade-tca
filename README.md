@@ -7,7 +7,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.49%2B-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io)
 [![SSI FastConnect](https://img.shields.io/badge/D%E1%BB%AF%20li%E1%BB%87u-SSI%20FastConnect%20v3-1E5BB8)](https://developers.ssi.com.vn)
-[![Tests](https://img.shields.io/badge/tests-124%20passed-0E9F6E)](#kiểm-thử)
+[![Tests](https://img.shields.io/badge/tests-166%20passed-0E9F6E)](#kiểm-thử)
 [![Platform](https://img.shields.io/badge/n%E1%BB%81n%20t%E1%BA%A3ng-Windows%20%7C%20macOS-5E6B75)](#cài-đặt)
 
 [Bắt đầu nhanh](#bắt-đầu-nhanh) ·
@@ -358,9 +358,9 @@ Mọi thao tác nằm ở ô **Phiếu lệnh giả định** bên trái.
 
 **Đọc kết quả:**
 
-- **Ô Chi phí ước tính (giữa):** con số lớn là tổng chi phí ẩn theo bps (1 bps = 0,01% giá trị lệnh), dòng dưới quy ra đồng. Thanh màu chia chi phí thành *nửa spread* và *tác động thị trường*. Bốn ô nhỏ cho biết lệnh bằng bao nhiêu % khối lượng ngày, quy mô lệnh (nhỏ/vừa/lớn/rất lớn), khung giờ gợi ý và số cổ phiếu cần khớp. Khung chữ cuối ô tóm tắt nên thực hiện thế nào.
+- **Ô Chi phí ước tính (giữa):** con số lớn là tổng chi phí ẩn theo bps (1 bps = 0,01% giá trị lệnh), dòng dưới quy ra đồng. Thanh màu chia chi phí thành *nửa spread* và *tác động thị trường*; dòng ngay dưới cho biết chi phí sẽ nằm trong khoảng nào nếu tác động thực tế thấp hoặc cao hơn giả định (*k* từ 0,3 tới 1,0). Bốn ô nhỏ cho biết lệnh bằng bao nhiêu % khối lượng ngày, quy mô lệnh (nhỏ/vừa/lớn/rất lớn), khung giờ gợi ý và số cổ phiếu cần khớp. Khung chữ cuối ô tóm tắt nên thực hiện thế nào; nếu lệnh vượt 20% khối lượng ngày, khung này chuyển màu vàng và cảnh báo con số chỉ nên xem là mức tham khảo.
 - **Ô Sổ lệnh (phải):** 3 mức giá mua/bán tốt nhất và kết quả nếu khớp toàn bộ lệnh ngay lập tức (khớp được bao nhiêu %, giá bình quân, còn thiếu bao nhiêu cổ phiếu). Nếu "Còn thiếu" lớn hơn 0 thì sổ lệnh không đủ cho cả lệnh, nên chia lệnh theo lịch.
-- **Thẻ Lịch chia lệnh (dưới):** số cổ phiếu nên đặt trong từng khung 15 phút. Cột xanh là lịch VWAP, cột xám là lịch POV; tầng dưới của biểu đồ cho biết mỗi lịch chiếm bao nhiêu % khối lượng thị trường so với giới hạn.
+- **Thẻ Lịch chia lệnh (dưới):** hai khung so sánh hai cách chia lệnh lớn thành nhiều lệnh nhỏ: **Cách 1, rải đều theo nhịp thị trường (VWAP, cột xanh)** và **Cách 2, mua/bán nhanh có giới hạn (POV, cột xám)**, mỗi cách ghi số lệnh nhỏ, giờ xong và khi nào nên chọn. Biểu đồ cho biết số cổ phiếu cần đặt trong từng khung 15 phút; tầng dưới cho biết lệnh chiếm bao nhiêu % lượng giao dịch của thị trường so với giới hạn (vạch vàng). Bảng bên phải liệt kê cùng số liệu theo từng khung giờ.
 - Nút **Tính lại** cuối ô chi phí tính lại theo giá mới nhất mà không cần đổi thông số.
 
 ### Màn hình chính
@@ -453,7 +453,7 @@ Rổ theo dõi gồm 124 mã (97 mã HOSE, 27 mã HNX): thành phần VN100 và 
 
 ### Nguồn gốc
 
-Dữ liệu được thu từ **SSI FastConnect API v3** qua SDK chính thức [`ssi-sdk`](https://pypi.org/project/ssi-sdk/). Sổ lệnh và khớp lệnh được ghi trực tiếp từ luồng WebSocket trong giờ giao dịch, vì SSI không cung cấp sổ lệnh lịch sử. Nến 1 phút, nến ngày và VWAP chính thức được kéo qua REST sau mỗi phiên. Trước khi ghi, dữ liệu được chuẩn hóa định dạng thời gian và số, loại bản ghi thiếu trường bắt buộc hoặc giá không hợp lệ, khử trùng bằng mã băm nội dung tin, và đếm tin đến muộn hơn 30 giây vào nhật ký.
+Dữ liệu được thu từ **SSI FastConnect API v3** qua SDK chính thức [`ssi-sdk`](https://pypi.org/project/ssi-sdk/). Sổ lệnh và khớp lệnh được ghi trực tiếp từ luồng WebSocket trong giờ giao dịch, vì SSI không cung cấp sổ lệnh lịch sử. Nến 1 phút, nến ngày và VWAP chính thức được kéo qua REST sau mỗi phiên. Trước khi ghi, dữ liệu được chuẩn hóa định dạng thời gian và số, loại bản ghi thiếu trường bắt buộc, số không hữu hạn (NaN/Inf), giá ≤ 0, khối lượng âm hoặc nến có High < Low và Open/Close nằm ngoài [Low, High], khử trùng bằng mã băm nội dung tin, và đếm tin đến muộn hơn 30 giây vào nhật ký.
 
 **Các phiên sổ lệnh.** DB có sổ lệnh của 12 phiên (04/11–23/11), tất cả được thu qua WebSocket của SSI FastConnect:
 
@@ -505,7 +505,7 @@ pretrade-tca/
 │   ├── load_snapshot.py    # tải và nhập bộ dữ liệu
 │   ├── calibrate.py        # tính lại kết quả kiểm chứng
 │   └── ...                 # các script thu dữ liệu, xem docs/operations.md
-├── tests/              # 124 kiểm thử tự động
+├── tests/              # 166 kiểm thử tự động
 ├── data_sample/        # rổ mã đã chốt và mẫu dữ liệu
 ├── docs/               # kiến trúc, dữ liệu, phương pháp, vận hành
 ├── report/             # bằng chứng kiểm chứng (evidence/), tạo bởi scripts/calibrate.py
@@ -527,7 +527,7 @@ Trình bày đầy đủ, kèm lý do lựa chọn và giả định, ở [`docs
 
 $$\text{Impact (bps)} = k \cdot \sigma_{\text{ngày}} \cdot \sqrt{Q / \text{ADV}} \times 10^4$$
 
-với *k* mặc định 0,6 (vùng 0,3–1,0 trong tài liệu). Có thể bật *k hiệu chuẩn*, nhưng đây là **proxy**: hồi quy |lợi suất khung 15 phút| theo σ·√(khối lượng khung / ADV) của *toàn thị trường*. Dự án không có lệnh mẹ và chuỗi khớp lệnh thật của nhà đầu tư, nên *k* này đo quan hệ biến động–khối lượng chứ không đo tác động của một lệnh cụ thể; ngoài mẫu nó cũng không dự báo tốt hơn *k* = 0,6. Để so sánh: nếu giá chỉ đi ngẫu nhiên với phương sai tỷ lệ theo khối lượng, hoàn toàn không có tác động lệnh, hồi quy vẫn cho *k* ≈ √(2/π) ≈ 0,80. Mức *k* hiệu chuẩn được (≈ 0,68) vì vậy không phải bằng chứng đã đo được tác động thị trường; nó chỉ dùng để so sánh tương đối giữa các mã. Kyle λ (1985) trên nến 1 phút và Amihud (2002) trên nến ngày được dùng làm thước đo thanh khoản bổ sung.
+với *k* = 0,6 (vùng 0,3–1,0 trong tài liệu); giao diện luôn dùng giá trị này. *k* cũng được hiệu chuẩn từ dữ liệu để kiểm chứng (thẻ *Kiểm chứng*, `calibrate.py`), nhưng đây chỉ là **proxy**: hồi quy |lợi suất khung 15 phút| theo σ·√(khối lượng khung / ADV) của *toàn thị trường*. Dự án không có lệnh mẹ và chuỗi khớp lệnh thật của nhà đầu tư, nên *k* này đo quan hệ biến động–khối lượng chứ không đo tác động của một lệnh cụ thể; ngoài mẫu nó cũng không dự báo tốt hơn *k* = 0,6. Để so sánh: nếu giá chỉ đi ngẫu nhiên với phương sai tỷ lệ theo khối lượng, hoàn toàn không có tác động lệnh, hồi quy vẫn cho *k* ≈ √(2/π) ≈ 0,80. Mức *k* hiệu chuẩn được (≈ 0,68) vì vậy không phải bằng chứng đã đo được tác động thị trường; nó chỉ dùng để so sánh tương đối giữa các mã. Kyle λ (1985) trên nến 1 phút và Amihud (2002) trên nến ngày được dùng làm thước đo thanh khoản bổ sung.
 
 **Tổng chi phí** = nửa spread + tác động thị trường, quy đổi sang VND theo giá trị lệnh.
 
@@ -547,7 +547,7 @@ với *k* mặc định 0,6 (vùng 0,3–1,0 trong tài liệu). Có thể bật
 pytest -q
 ```
 
-Kết quả mong đợi: `124 passed`. Bộ kiểm thử bao phủ các hàm tài chính (spread, ước lượng spread, ăn sổ lệnh, tác động, hồ sơ khối lượng, lịch, mô phỏng), quy tắc làm sạch và lưu trữ dữ liệu, việc đóng gói và kiểm chứng bộ dữ liệu, các cơ chế an toàn của bộ thu (dừng đúng giờ, giữ dữ liệu khi ghi DB lỗi, dừng gọn khi luồng realtime hỏng), cùng chế độ realtime (không dùng nến sau thời điểm phân tích, chỉ dùng lịch sử trước phiên, co tỷ số đầu phiên, lịch nhiều phiên), tỷ lệ tham gia tối ưu (nghiệm đóng trùng cực tiểu tìm bằng lưới) và nguồn realtime (giữ bản mới nhất mỗi mã, giới hạn 5 mã, tự kết nối lại, giữ ảnh chụp sổ lệnh qua lần khởi động lại). Bộ kiểm thử dùng dữ liệu tổng hợp, không gọi mạng và không cần tải bộ dữ liệu.
+Kết quả mong đợi: `166 passed`. Kết quả lần chạy gần nhất được lưu ở [`report/evidence/pytest_results.xml`](report/evidence/pytest_results.xml) (định dạng JUnit) và [`report/evidence/pytest_run.txt`](report/evidence/pytest_run.txt); phiên bản thư viện đã dùng để chạy nằm trong [`requirements-lock.txt`](requirements-lock.txt) (`pip install -r requirements-lock.txt` nếu cần tái lập đúng môi trường). Bộ kiểm thử bao phủ các hàm tài chính (spread, ước lượng spread, ăn sổ lệnh, tác động, hồ sơ khối lượng, lịch, mô phỏng), quy tắc làm sạch và lưu trữ dữ liệu (kể cả NaN/Inf, giá âm, nến có High < Low, timestamp quá lớn hoặc ở tương lai), việc đóng gói và kiểm chứng bộ dữ liệu, các cơ chế an toàn của bộ thu (dừng đúng giờ, giữ dữ liệu khi ghi DB lỗi, dừng gọn khi luồng realtime hỏng), cùng chế độ realtime (không dùng nến sau thời điểm phân tích, chỉ dùng lịch sử trước phiên, co tỷ số đầu phiên, lịch nhiều phiên), tỷ lệ tham gia tối ưu (nghiệm đóng trùng cực tiểu tìm bằng lưới) và nguồn realtime (giữ bản mới nhất mỗi mã, giới hạn 5 mã, tự kết nối lại, giữ ảnh chụp sổ lệnh qua lần khởi động lại), cùng bảo mật lúc chạy (che khóa API và token trong log và nhật ký DB, file token quyền riêng tư, thử lại có giới hạn khi SSI trả 429/5xx). Bộ kiểm thử dùng dữ liệu tổng hợp, không gọi mạng và không cần tải bộ dữ liệu.
 
 ## Xử lý sự cố
 
@@ -628,6 +628,8 @@ Chạy giao diện ở cổng khác: `streamlit run src/app/streamlit_app.py --s
 - Hệ số *k* hiệu chuẩn là proxy từ khối lượng toàn thị trường theo khung thời gian, không phải tác động đo từ lệnh của một nhà đầu tư cụ thể. Nó không chứng minh được đã đo tác động thị trường thực.
 - Mô phỏng chia lệnh dùng dữ liệu quá khứ và không tính đến phản ứng của thị trường với chính lệnh của người dùng. Nó đo độ bám VWAP, không đo chi phí tiết kiệm được.
 - Sổ lệnh realtime chỉ có cho tối đa 5 mã đang xem cùng lúc. Mã chưa được mở trên web trong giờ giao dịch chỉ có ảnh chụp lịch sử từ bộ dữ liệu; tiêu đề ô sổ lệnh luôn ghi rõ thời điểm và nguồn. SSI không cung cấp sổ lệnh ngoài giờ, nên ảnh chụp realtime chỉ có từ lúc web được mở trong phiên.
+- Giới hạn 4 yêu cầu REST/giây áp dụng trong từng tiến trình. Không nên chạy `fetch_history.py` cùng lúc với giao diện đang bật realtime vì hai tiến trình cộng dồn lưu lượng (và SSI chỉ cho một phiên đăng nhập mỗi khóa). Lỗi 429/5xx/mất mạng được thử lại tối đa 3 lần với độ trễ tăng dần.
+- Công thức tác động căn bậc hai được dùng ngoài vùng thường gặp khi lệnh vượt 20% khối lượng ngày; giao diện cảnh báo nhưng không chặn.
 - Trần/sàn hiển thị được suy từ giá đóng cửa phiên trước và biên độ thường (±7% HOSE, ±10% HNX). Ngày đầu niêm yết, ngày giao dịch không hưởng quyền hoặc biên độ đặc biệt có thể hiển thị sai; giá trị này chỉ dùng để tô màu bảng giá.
 
 Mọi con số do công cụ đưa ra là **ước lượng có sai số**, không phải cam kết về chi phí thực tế.

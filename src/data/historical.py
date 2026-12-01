@@ -40,6 +40,9 @@ def fetch_history(auth, storage: Storage, symbols: list[str],
             storage.log_event("history_error", f"{sym}: {s['error']}")
         else:
             log.info("%s: %d nến 1 phút (từ %s), %d nến ngày", sym, s["bars"], s["first_bar"], s["daily"])
+        if s["dropped"]:
+            log.warning("%s: loại %d nến bất thường khi chuẩn hóa", sym, s["dropped"])
+            storage.log_event("bars_dropped", f"{sym}: {s['dropped']}")
         if s["vwap_error"]:
             log.warning("%s: không lấy được VWAP chính thức: %s", sym, s["vwap_error"])
             storage.log_event("vwap_error", f"{sym}: {s['vwap_error']}")
@@ -50,13 +53,16 @@ def fetch_history(auth, storage: Storage, symbols: list[str],
 
 def _fetch_one(auth, storage: Storage, sym: str, today: date, intraday_days: int, daily_days: int) -> dict:
     """Kéo 1 mã. Không ghi log lỗi ở đây — fetch_history quyết định thử lại hay báo lỗi."""
-    s: dict = {"bars": 0, "daily": 0, "vwap": 0, "first_bar": None, "error": None, "vwap_error": None}
+    s: dict = {"bars": 0, "daily": 0, "vwap": 0, "first_bar": None, "error": None, "vwap_error": None,
+               "dropped": 0}
     try:
         # Nến 1 phút theo từng khúc 7 ngày để mỗi lần gọi gọn và dễ xác định lỗi
         start = today - timedelta(days=intraday_days)
         while start <= today:
             end = min(start + timedelta(days=6), today)
-            bars = [b for b in (normalize_bar(r) for r in fetch_ohlc(auth, sym, "1m", start, end)) if b]
+            raw_bars = fetch_ohlc(auth, sym, "1m", start, end)
+            bars = [b for b in (normalize_bar(r) for r in raw_bars) if b]
+            s["dropped"] += len(raw_bars) - len(bars)   # nến bất thường (giá ≤ 0, High < Low, …) bị loại
             storage.upsert_bars(bars)
             s["bars"] += len(bars)
             if bars and s["first_bar"] is None:
@@ -65,6 +71,7 @@ def _fetch_one(auth, storage: Storage, sym: str, today: date, intraday_days: int
 
         rows = fetch_ohlc(auth, sym, "1d", today - timedelta(days=daily_days), today)
         dailies = [d for d in (normalize_daily(r) for r in rows) if d]
+        s["dropped"] += len(rows) - len(dailies)
         storage.upsert_daily(dailies)
         s["daily"] = len(dailies)
     except Exception as exc:  # noqa: BLE001

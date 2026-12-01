@@ -2,7 +2,9 @@
 
 Giả định (ghi rõ trong báo cáo):
 - Trong mỗi bin, lệnh con được khớp ở VWAP của bin (ta giao dịch "theo nhịp" thị trường),
-  cộng thêm `taker_cost_bps` (mặc định = nửa spread) vì ta là bên lấy thanh khoản.
+  cộng thêm `taker_cost_bps` nếu muốn tính chi phí lấy thanh khoản (mặc định 0 = không cộng).
+  Kiểm chứng trong analytics/evaluation.py dùng 0 cho cả lịch rải lẫn lệnh dồn, vì nửa spread cộng như nhau
+  cho hai cách và mục tiêu chỉ là đo độ bám VWAP ngày, không phải tổng chi phí.
 - Khối lượng khớp trong bin không vượt `max_participation` × khối lượng thị trường của bin;
   phần chưa khớp được dồn sang bin sau; hết cửa sổ còn dư → unfilled.
 - Không mô hình hóa tác động lâu dài của chính lệnh lên giá (đã nằm trong mô hình căn bậc hai

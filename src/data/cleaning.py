@@ -1,7 +1,8 @@
 """Chuẩn hóa dữ liệu SSI FastConnect v3 → bản ghi sạch để lưu SQLite.
 
 Xử lý theo yêu cầu đề bài:
-- thiếu trường / sai kiểu  → ép kiểu an toàn (None nếu không đọc được); tin vô nghĩa → bỏ
+- thiếu trường / sai kiểu  → ép kiểu an toàn (None nếu không đọc được, NaN/Inf cũng coi là thiếu); tin vô nghĩa → bỏ
+- giá trị bất thường       → giá ≤ 0, khối lượng âm, nến có High < Low hoặc Open/Close nằm ngoài [Low, High] → bỏ
 - thời gian                → mọi định dạng server gửi (epoch, chuỗi ngày giờ, chỉ giờ) → ISO +07:00
 - trùng lặp                → băm nội dung (msg_hash) làm khóa UNIQUE trong DB
 - đến muộn                 → so thời điểm tin với lúc nhận, trả `late_seconds` để cảnh báo
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -39,9 +41,10 @@ def to_float(x: Any) -> float | None:
     if x is None or x == "" or isinstance(x, bool):
         return None
     try:
-        return float(str(x).replace(",", ""))
+        v = float(str(x).replace(",", ""))
     except (TypeError, ValueError):
         return None
+    return v if math.isfinite(v) else None      # "nan", "inf" → coi như thiếu
 
 
 def parse_any_ts(value: Any, default_day: date | None = None) -> datetime | None:
@@ -50,7 +53,7 @@ def parse_any_ts(value: Any, default_day: date | None = None) -> datetime | None
     - epoch giây / mili-giây (số hoặc chuỗi số)
     - chuỗi ISO, 'YYYY/MM/DD HH:MM:SS', 'DD/MM/YYYY', …
     - chỉ có giờ 'HH:MM:SS' → ghép với `default_day` (mặc định: hôm nay giờ VN)
-    Kết quả lệch vào tương lai > 1 ngày bị coi là sai định dạng → None.
+    Kết quả lệch vào tương lai > 1 ngày, hoặc epoch quá lớn không đổi được, bị coi là sai định dạng → None.
     """
     if value is None or value == "":
         return None
@@ -61,7 +64,11 @@ def parse_any_ts(value: Any, default_day: date | None = None) -> datetime | None
     num = to_float(s)
     if num is not None and num > 1e9:  # epoch
         secs = num / 1000 if num > 1e12 else num
-        return datetime.fromtimestamp(secs, tz=TZ)
+        try:
+            dt_epoch = datetime.fromtimestamp(secs, tz=TZ)
+        except (OverflowError, OSError, ValueError):   # epoch quá lớn / ngoài phạm vi hệ điều hành
+            return None
+        return None if dt_epoch > now_vn() + timedelta(days=1) else dt_epoch
 
     dt: datetime | None = None
     try:
@@ -164,14 +171,34 @@ def normalize_bar(row: dict) -> dict | None:
     symbol = (row.get("symbol") or "").strip().upper()
     ts = parse_any_ts(row.get("trading_date"))
     close = to_float(row.get("close_price"))
-    if not symbol or ts is None or not close:
+    if not symbol or ts is None or not close or close <= 0:
+        return None
+    o, h, lo = (to_float(row.get(k)) for k in ("open_price", "high_price", "low_price"))
+    if any(x is not None and x < 0 for x in (o, h, lo)):
+        return None                                   # giá âm → tin hỏng
+    o, h, lo = (x if x else None for x in (o, h, lo))  # 0 = server không gửi → coi là thiếu
+    if not _ohlc_consistent(o, h, lo, close):
+        return None
+    volume, value = to_float(row.get("volume")), to_float(row.get("value"))
+    if (volume is not None and volume < 0) or (value is not None and value < 0):
         return None
     return {
         "symbol": symbol, "ts": ts.isoformat(), "trading_date": ts.date().isoformat(),
-        "open": to_float(row.get("open_price")), "high": to_float(row.get("high_price")),
-        "low": to_float(row.get("low_price")), "close": close,
-        "volume": to_float(row.get("volume")), "value": to_float(row.get("value")),
+        "open": o, "high": h, "low": lo, "close": close, "volume": volume, "value": value,
     }
+
+
+def _ohlc_consistent(o: float | None, h: float | None, lo: float | None, c: float) -> bool:
+    """High ≥ Low, High ≥ Open/Close, Low ≤ Open/Close với các trường có mặt (sai số làm tròn 1e-9)."""
+    eps = 1e-9
+    body = [x for x in (o, c) if x is not None]
+    if h is not None and lo is not None and h + eps < lo:
+        return False
+    if h is not None and any(h + eps < x for x in body):
+        return False
+    if lo is not None and any(lo - eps > x for x in body):
+        return False
+    return True
 
 
 def normalize_daily(row: dict) -> dict | None:

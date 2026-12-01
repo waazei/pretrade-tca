@@ -77,9 +77,10 @@ def schedule_value_test(storage: Storage, symbol: str, order_frac_adv: float = 0
         off = daily.loc[daily["trading_date"] == d, "vwap"] if "vwap" in daily else pd.Series(dtype=float)
         official = float(off.iloc[0]) if len(off) and pd.notna(off.iloc[0]) else None
         for side in ("buy", "sell"):
-            s = simulate_execution(sched, day, side, max_participation=max_participation)
+            # taker_cost_bps = 0: không cộng nửa spread (như nhau cho hai cách); chỉ đo độ bám VWAP ngày
+            s = simulate_execution(sched, day, side, max_participation=max_participation, taker_cost_bps=0.0)
             lump = sched.copy(); lump["qty"] = 0.0; lump.loc[lump.index[0], "qty"] = qty
-            l = simulate_execution(lump, day, side, max_participation=max_participation)
+            l = simulate_execution(lump, day, side, max_participation=max_participation, taker_cost_bps=0.0)
             sign = 1 if side == "buy" else -1
             rows.append({"date": d, "side": side, "qty": qty,
                          "scheduled_vs_vwap_bps": s.slippage_vs_vwap_bps,

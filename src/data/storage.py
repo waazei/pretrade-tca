@@ -9,6 +9,8 @@ from typing import Iterable
 
 import pandas as pd
 
+from ssi_api.security import redact
+
 from .cleaning import clean_frame, now_vn
 from .schema import DEPTH_LEVELS, SCHEMA_SQL
 
@@ -107,7 +109,7 @@ class Storage:
     def log_event(self, event: str, detail: str = "") -> None:
         with self.connect() as con:
             con.execute("INSERT INTO collector_log (ts, event, detail) VALUES (?,?,?)",
-                        (now_vn().isoformat(), event, detail[:2000]))
+                        (now_vn().isoformat(), event, redact(detail)[:2000]))   # không lưu khóa/token vào DB
 
     # ------------------------------------------------------------ đọc
     def _read(self, sql: str, params: tuple = ()) -> pd.DataFrame:

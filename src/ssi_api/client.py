@@ -2,7 +2,8 @@
 
 - login():        lấy access token. Dữ liệu lịch sử KHÔNG cần OTP; streaming CẦN OTP
                   (SMS/email hoặc Smart OTP duyệt trên app iBoard).
-- fetch_ohlc():   nến OHLC (1 phút / 1 ngày) qua REST, tự phân trang, giới hạn 4 req/s.
+- fetch_ohlc():   nến OHLC (1 phút / 1 ngày) qua REST, tự phân trang, giới hạn 4 req/s,
+                  thử lại tối đa 3 lần (độ trễ tăng dần) khi gặp 429 / 5xx / mất mạng.
 - run_stream():   nhận tin realtime trade + quote qua WebSocket; SDK tự kết nối lại,
                   wrapper ghi log mọi sự kiện kết nối và dừng theo giờ.
 - resolve_universe(): biến SYMBOLS (mã lẻ + tên rổ chỉ số như VN30) thành danh sách mã đã kiểm tra,
@@ -24,8 +25,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import REST_RATE_LIMIT, Settings
+from .security import install_log_redaction, register_secret, with_retry, write_private
 
 log = logging.getLogger(__name__)
+install_log_redaction()   # mọi log của tiến trình (kể cả SDK) được che khóa API / token trước khi in
 
 MessageHandler = Callable[[str, dict], None]  # (loại tin, nội dung dạng dict)
 
@@ -97,9 +100,9 @@ def token_summary(token) -> str:
 def _save_token(path: Path | None, token, with_otp: bool) -> None:
     if path is None or token is None:
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
     data = {f.name: getattr(token, f.name) for f in dataclasses.fields(token)}
-    path.write_text(json.dumps({"otp": with_otp, "token": data}), encoding="utf-8")
+    register_secret(data.get("access_token"), data.get("refresh_token"))
+    write_private(path, json.dumps({"otp": with_otp, "token": data}))   # ghi nguyên tử, quyền 0600
 
 
 FRESH_MARGIN_S = 600   # làm mới access token khi còn dưới 10 phút
@@ -141,6 +144,7 @@ def _restore_token(sdk_auth, path: Path | None, need_otp: bool) -> bool:
         if need_otp and not saved.get("otp"):
             return False                       # token không-OTP không dùng được cho streaming
         from ssi_sdk.models.auth import Token  # noqa: PLC0415
+        register_secret(saved["token"].get("access_token"), saved["token"].get("refresh_token"))
         sdk_auth.set_token(Token(**saved["token"]))
         if sdk_auth.is_token_expired or _seconds_left(sdk_auth.token) < FRESH_MARGIN_S:
             if not sdk_auth.can_refresh:
@@ -164,6 +168,7 @@ def login(settings: Settings, with_otp: bool = False, otp_input: Callable[[str],
     """
     if not settings.has_credentials:
         raise RuntimeError("Thiếu SSI_API_KEY / SSI_API_SECRET trong .env")
+    register_secret(settings.api_key, settings.api_secret)
     sdk = _sdk()
     cfg = sdk.Config(api_key=settings.api_key, api_secret=settings.api_secret,
                      rate_limit_per_second=REST_RATE_LIMIT, log_level="WARNING",
@@ -201,8 +206,9 @@ def login(settings: Settings, with_otp: bool = False, otp_input: Callable[[str],
 
 def fetch_daily_vwap(auth, symbol: str, from_date: date, to_date: date) -> list[dict]:
     """VWAP chính thức theo ngày (securitiesSummary.average_price) → [{symbol, trading_date(raw), vwap}]."""
-    rows = _sdk().Data(auth).market_data.get_securities_summary_historical(
-        symbol, sdk_date(from_date), sdk_date(to_date))
+    md = _sdk().Data(auth).market_data
+    rows = with_retry(lambda: md.get_securities_summary_historical(symbol, sdk_date(from_date), sdk_date(to_date)),
+                      what=f"VWAP {symbol}", log=log)
     return [{"symbol": r.symbol, "trading_date": r.trading_date, "vwap": r.average_price} for r in rows]
 
 
@@ -213,8 +219,10 @@ def fetch_ohlc(auth, symbol: str, timeframe: str, from_date: date, to_date: date
     from ssi_sdk.enums.timeframe import Timeframe  # noqa: PLC0415
 
     tf = {"1m": Timeframe.MINUTE_1, "1d": Timeframe.DAY_1}[timeframe]
-    bars = sdk.Data(auth).market_data.get_ohlc_all(symbol, tf, sdk_date(from_date), sdk_date(to_date),
-                                         size=1000, ascending=True)
+    md = sdk.Data(auth).market_data
+    bars = with_retry(lambda: md.get_ohlc_all(symbol, tf, sdk_date(from_date), sdk_date(to_date),
+                                              size=1000, ascending=True),
+                      what=f"nến {timeframe} {symbol}", log=log)
     return [to_plain(b) for b in bars]
 
 

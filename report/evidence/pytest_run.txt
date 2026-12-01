@@ -1,0 +1,5 @@
+Ngày chạy: 01/12/2026
+Môi trường: Python 3.13, Linux, các gói trong requirements-lock.txt
+Lệnh: python -m compileall -q src scripts tests && python -m pytest -q --junitxml=report/evidence/pytest_results.xml
+Kết quả: 166 kiểm thử, 166 đạt, 0 lỗi, 0 bỏ qua
+Mã nguồn: commit ac1c5e2 cộng các thay đổi F06, F08, F12 ngày 01/12/2026

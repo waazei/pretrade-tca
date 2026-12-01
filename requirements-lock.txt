@@ -1,0 +1,10 @@
+# Phiên bản ĐÃ CHẠY THẬT toàn bộ kiểm thử (report/evidence/pytest_results.xml) — Python 3.13, Linux.
+# Cài đặt thông thường vẫn dùng requirements.txt; dùng tệp này khi cần tái lập đúng môi trường:
+#   pip install -r requirements-lock.txt
+ssi-sdk==3.3.2
+pandas==3.0.5
+numpy==2.5.3
+python-dotenv==1.2.3
+streamlit==1.67.0
+plotly==7.1.0
+pytest==9.1.1
