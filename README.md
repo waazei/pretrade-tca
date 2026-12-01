@@ -83,9 +83,11 @@ python scripts/load_snapshot.py
 streamlit run src/app/streamlit_app.py
 ```
 
-Không cần tài khoản chứng khoán hay API key vì toàn bộ dữ liệu đã được đóng gói sẵn. Với máy mới hoàn toàn, làm theo phần [Cài đặt](#cài-đặt) bên dưới.
+Không cần tài khoản chứng khoán hay API key vì toàn bộ dữ liệu đã được đóng gói sẵn. Nếu bạn chưa từng dùng Python hay dòng lệnh, làm theo phần [Cài đặt](#cài-đặt) ngay bên dưới.
 
 ## Cài đặt
+
+Phần này viết cho người **chưa từng cài Python hay dùng dòng lệnh**. Làm lần lượt từng bước; mỗi bước đều ghi *kết quả mong đợi* để bạn tự kiểm tra trước khi đi tiếp. Tổng thời gian khoảng 15–20 phút, phần lớn là chờ tải.
 
 ### Yêu cầu
 
@@ -93,32 +95,46 @@ Không cần tài khoản chứng khoán hay API key vì toàn bộ dữ liệu 
 |---|---|---|
 | Hệ điều hành | Windows 10/11 hoặc macOS 12 trở lên | Linux cũng chạy được với các lệnh giống macOS |
 | Python | 3.11 trở lên | Đã kiểm thử trên 3.11, 3.13 và 3.14 |
-| Git | bản bất kỳ | Dùng để tải mã nguồn |
+| Git | bản bất kỳ | Không bắt buộc: có thể tải mã nguồn dạng file ZIP |
 | Dung lượng trống | khoảng 3 GB | Cho bộ dữ liệu sau khi giải nén và thư viện Python |
-| Mạng | cần khi cài | Để tải thư viện và bộ dữ liệu; sau đó chạy offline được |
+| Mạng | cần khi cài | Để tải thư viện và bộ dữ liệu; sau đó chạy offline được (trừ phần realtime) |
+| Tài khoản SSI | không bắt buộc | Chỉ cần nếu muốn dùng dữ liệu realtime, xem [bước 6](#bước-6-tùy-chọn-bật-dữ-liệu-realtime) |
+
+### Vài điều cần biết trước khi bắt đầu
+
+- Mọi lệnh được gõ trong cửa sổ dòng lệnh: **PowerShell** trên Windows, **Terminal** trên macOS. Cách làm: chép nguyên dòng lệnh trong khung xám, dán vào cửa sổ (Windows: chuột phải hoặc `Ctrl + V`; macOS: `Cmd + V`), bấm **Enter**, rồi **đợi chạy xong** (dấu nhắc lệnh hiện lại ở dòng cuối) mới dán lệnh tiếp theo.
+- Phần đứng sau dấu `#` trong khung lệnh là chú thích để giải thích, dán vào cũng không sao.
+- Nếu một lệnh báo lỗi, đừng chạy tiếp các bước sau. Tìm thông báo lỗi trong mục [Xử lý sự cố](#xử-lý-sự-cố).
+- Chương trình chỉ đọc dữ liệu thị trường và **không bao giờ đặt lệnh thật**.
 
 ### Windows
 
-Mở **PowerShell** (bấm phím Windows, gõ `PowerShell`, Enter) rồi chạy lần lượt từng khối lệnh.
+#### Bước 1. Mở PowerShell
 
-**1. Cài Python và Git**
+Bấm phím **Windows**, gõ `PowerShell`, bấm **Enter**. Một cửa sổ nền xanh đậm hoặc đen hiện ra, dòng cuối có dạng `PS C:\Users\TenBan>`.
+
+#### Bước 2. Cài Python và Git
 
 ```powershell
 winget install -e --id Python.Python.3.13
 winget install -e --id Git.Git
 ```
 
-Đóng PowerShell rồi mở lại để Windows nhận đường dẫn mới. Kiểm tra:
+Nếu được hỏi đồng ý điều khoản thì gõ `Y` rồi Enter. Cài xong, **đóng PowerShell và mở lại** (để Windows nhận chương trình mới), rồi kiểm tra:
 
 ```powershell
-py --version     # Python 3.13.x
+py --version
 git --version
 ```
 
-> [!NOTE]
-> Nếu máy không có `winget`, tải Python tại [python.org/downloads](https://www.python.org/downloads/) và **đánh dấu ô "Add python.exe to PATH"** ở màn hình đầu tiên của bộ cài. Git tải tại [git-scm.com](https://git-scm.com/download/win), giữ nguyên các lựa chọn mặc định.
+**Kết quả mong đợi:** hai dòng dạng `Python 3.13.x` và `git version 2.x`.
 
-**2. Tải mã nguồn**
+> [!NOTE]
+> Nếu máy báo không có lệnh `winget`: tải Python tại [python.org/downloads](https://www.python.org/downloads/), chạy bộ cài và **nhớ đánh dấu ô "Add python.exe to PATH"** ở màn hình đầu tiên trước khi bấm *Install Now*. Git là tùy chọn: nếu không cài, ở bước 3 hãy dùng cách B (tải ZIP).
+
+#### Bước 3. Tải mã nguồn về máy
+
+**Cách A, dùng Git** (đã cài ở bước 2):
 
 ```powershell
 cd $HOME\Documents
@@ -126,7 +142,24 @@ git clone https://github.com/waazei/pretrade-tca.git
 cd pretrade-tca
 ```
 
-**3. Tạo môi trường ảo và cài thư viện**
+**Cách B, không dùng Git:**
+
+1. Mở trang <https://github.com/waazei/pretrade-tca> bằng trình duyệt, bấm nút xanh **Code** rồi chọn **Download ZIP**.
+2. Mở thư mục *Downloads*, chuột phải vào file `pretrade-tca-main.zip`, chọn **Extract All…**, chọn nơi giải nén là thư mục *Documents* rồi bấm **Extract**.
+3. Quay lại PowerShell và vào thư mục vừa giải nén:
+
+```powershell
+cd $HOME\Documents\pretrade-tca-main
+```
+
+> [!TIP]
+> Nếu giải nén ra chỗ khác, gõ `cd ` (có một dấu cách), kéo thả thư mục dự án từ File Explorer vào cửa sổ PowerShell để tự điền đường dẫn, rồi Enter. Thư mục đúng là thư mục có file `README.md` và `requirements.txt` ở ngay bên trong.
+
+**Kết quả mong đợi:** dòng nhắc lệnh kết thúc bằng `\pretrade-tca>` (hoặc `\pretrade-tca-main>`). Gõ `dir` sẽ thấy các thư mục `src`, `scripts`, `docs`.
+
+#### Bước 4. Tạo môi trường ảo và cài thư viện
+
+Môi trường ảo là một thư mục `.venv` riêng chứa thư viện của dự án, không ảnh hưởng tới phần còn lại của máy.
 
 ```powershell
 py -m venv .venv
@@ -135,44 +168,100 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Sau khi kích hoạt, đầu dòng lệnh sẽ có tiền tố `(.venv)`. Mỗi lần mở PowerShell mới để làm việc với dự án, bạn cần vào lại thư mục dự án và chạy `.\.venv\Scripts\Activate.ps1`.
+**Kết quả mong đợi:** đầu dòng lệnh có thêm tiền tố `(.venv)`; lệnh cuối chạy khoảng 2–5 phút và kết thúc bằng dòng `Successfully installed …`.
 
 > [!TIP]
-> Nếu PowerShell báo *"running scripts is disabled on this system"*, chạy lệnh sau một lần rồi kích hoạt lại:
+> Nếu PowerShell báo *"running scripts is disabled on this system"* ở lệnh thứ hai, chạy lệnh sau một lần, gõ `Y` nếu được hỏi, rồi chạy lại `.\.venv\Scripts\Activate.ps1`:
 > ```powershell
 > Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 > ```
 
-**4. Tải bộ dữ liệu**
+#### Bước 5. Tải bộ dữ liệu
 
 ```powershell
 python scripts\load_snapshot.py
 ```
 
-**5. Mở sản phẩm**
+Lệnh tự tải file dữ liệu khoảng 500 MB (có dòng *Đã tải … MB* chạy phần trăm), kiểm tra tính toàn vẹn rồi giải nén.
+
+**Kết quả mong đợi:** sau vài phút, màn hình in *"Đã nhập dữ liệu vào storage/market.db:"* kèm số dòng của từng bảng (sổ lệnh 12 phiên, khớp lệnh 5 phiên, nến 1 phút 26 phiên, nến ngày 87 phiên). Bước này chỉ cần làm **một lần**.
+
+#### Bước 6 (tùy chọn). Bật dữ liệu realtime
+
+Bỏ qua bước này nếu bạn không có tài khoản chứng khoán SSI: web vẫn chạy đầy đủ với dữ liệu đã tải ở bước 5 và ghi rõ là đang dùng dữ liệu đã lưu. Bước này chỉ cần nếu muốn web lấy giá, sổ lệnh và nến của **phiên đang diễn ra**.
+
+1. Đăng nhập [SSI Developer Portal](https://developers.ssi.com.vn) bằng tài khoản chứng khoán SSI, vào mục quản lý API key và tạo key cho **FastConnect Data**. Ghi lại **API Key** và **API Secret** (không cần Private Key, vì key này chỉ dùng để đặt lệnh).
+2. Tạo file cấu hình từ file mẫu và mở bằng Notepad:
+
+   ```powershell
+   copy .env.example .env
+   notepad .env
+   ```
+
+3. Trong Notepad, dán key vào sau dấu `=` của hai dòng sau, không thêm dấu cách hay dấu ngoặc, rồi lưu (`Ctrl + S`) và đóng Notepad:
+
+   ```
+   SSI_API_KEY=key-cua-ban
+   SSI_API_SECRET=secret-cua-ban
+   ```
+
+4. Kiểm tra kết nối:
+
+   ```powershell
+   python scripts\check_connection.py
+   ```
+
+**Kết quả mong đợi:** dòng `Đăng nhập : OK`, sau đó là vài dòng nến của một mã. Script không in key ra màn hình.
+
+> [!WARNING]
+> File `.env` chứa thông tin đăng nhập của bạn. Không gửi file này cho người khác và không đưa lên GitHub (dự án đã cấu hình `.gitignore` để Git bỏ qua nó). Mỗi API key chỉ giữ được một phiên đăng nhập, nên không chạy cùng lúc hai chương trình dùng chung một key.
+
+#### Bước 7. Mở sản phẩm
 
 ```powershell
 streamlit run src\app\streamlit_app.py
 ```
 
+**Kết quả mong đợi:** PowerShell in dòng `Local URL: http://localhost:8501` và trình duyệt tự mở trang web. Lần mở đầu có thể mất khoảng một phút để tính toán cho cả rổ 124 mã. Nếu trình duyệt không tự mở, tự mở trình duyệt và vào địa chỉ <http://localhost:8501>.
+
+- Nếu lần chạy đầu tiên PowerShell hỏi **Email**, cứ bấm Enter để bỏ qua.
+- Nếu Windows hỏi về tường lửa (Windows Defender Firewall), bấm **Cancel** hoặc **Allow** đều được; web vẫn chạy trên máy bạn.
+- **Giữ nguyên cửa sổ PowerShell** trong lúc dùng web. Muốn tắt web, quay lại cửa sổ đó và bấm `Ctrl + C`.
+
+#### Những lần sau
+
+Không cần cài lại. Mỗi lần muốn dùng, mở PowerShell rồi chạy ba lệnh (đổi đường dẫn nếu bạn để thư mục ở chỗ khác hoặc tải bằng ZIP):
+
+```powershell
+cd $HOME\Documents\pretrade-tca
+.\.venv\Scripts\Activate.ps1
+streamlit run src\app\streamlit_app.py
+```
+
 ### macOS
 
-Mở **Terminal** (Cmd + Space, gõ `Terminal`, Enter).
+#### Bước 1. Mở Terminal
 
-**1. Cài Python và Git**
+Bấm `Cmd + Space`, gõ `Terminal`, bấm **Enter**.
 
-Cách nhanh nhất là dùng [Homebrew](https://brew.sh). Nếu máy chưa có Homebrew, cài theo lệnh một dòng trên trang chủ của họ, sau đó:
+#### Bước 2. Cài Python và Git
+
+Cách nhanh nhất là dùng [Homebrew](https://brew.sh). Nếu máy chưa có Homebrew, chép lệnh cài một dòng ở trang chủ của họ dán vào Terminal, nhập mật khẩu máy khi được hỏi (khi gõ mật khẩu sẽ không thấy ký tự nào, đó là bình thường). Sau đó:
 
 ```bash
 brew install python@3.13 git
-python3.13 --version   # Python 3.13.x
+python3.13 --version
 git --version
 ```
 
-> [!NOTE]
-> Không muốn dùng Homebrew thì tải bộ cài Python cho macOS tại [python.org/downloads](https://www.python.org/downloads/). Git được cài kèm Command Line Tools khi bạn chạy `xcode-select --install`.
+**Kết quả mong đợi:** hai dòng dạng `Python 3.13.x` và `git version 2.x`.
 
-**2. Tải mã nguồn**
+> [!NOTE]
+> Không muốn dùng Homebrew thì tải bộ cài Python cho macOS tại [python.org/downloads](https://www.python.org/downloads/) và cài như ứng dụng thường; khi đó dùng `python3` thay cho `python3.13` ở các bước sau. Sau khi cài, mở *Applications → Python 3.x* và chạy **Install Certificates.command** một lần để bước tải dữ liệu không bị lỗi SSL. Git là tùy chọn: nếu không có, ở bước 3 hãy dùng cách B.
+
+#### Bước 3. Tải mã nguồn về máy
+
+**Cách A, dùng Git:**
 
 ```bash
 cd ~
@@ -180,7 +269,15 @@ git clone https://github.com/waazei/pretrade-tca.git
 cd pretrade-tca
 ```
 
-**3. Tạo môi trường ảo và cài thư viện**
+**Cách B, không dùng Git:** mở <https://github.com/waazei/pretrade-tca>, bấm **Code → Download ZIP**. macOS tự giải nén thành thư mục `pretrade-tca-main` trong *Downloads*. Sau đó:
+
+```bash
+cd ~/Downloads/pretrade-tca-main
+```
+
+**Kết quả mong đợi:** gõ `ls` sẽ thấy `README.md`, `requirements.txt`, `src`, `scripts`.
+
+#### Bước 4. Tạo môi trường ảo và cài thư viện
 
 ```bash
 python3.13 -m venv .venv
@@ -189,33 +286,82 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Mỗi lần mở Terminal mới, vào lại thư mục dự án và chạy `source .venv/bin/activate`.
+**Kết quả mong đợi:** đầu dòng lệnh có thêm `(.venv)`; lệnh cuối kết thúc bằng `Successfully installed …`.
 
-**4. Tải bộ dữ liệu**
+#### Bước 5. Tải bộ dữ liệu
 
 ```bash
 python scripts/load_snapshot.py
 ```
 
-**5. Mở sản phẩm**
+**Kết quả mong đợi:** như bước 5 của Windows, kết thúc bằng *"Đã nhập dữ liệu vào storage/market.db:"*.
+
+#### Bước 6 (tùy chọn). Bật dữ liệu realtime
+
+Làm như [bước 6 của Windows](#bước-6-tùy-chọn-bật-dữ-liệu-realtime), chỉ khác lệnh tạo và mở file cấu hình:
+
+```bash
+cp .env.example .env
+open -e .env
+```
+
+File mở trong TextEdit; điền `SSI_API_KEY` và `SSI_API_SECRET`, lưu (`Cmd + S`) rồi kiểm tra bằng `python scripts/check_connection.py`. File `.env` bắt đầu bằng dấu chấm nên bị Finder ẩn; bấm `Cmd + Shift + .` trong Finder nếu muốn thấy nó.
+
+#### Bước 7. Mở sản phẩm
 
 ```bash
 streamlit run src/app/streamlit_app.py
 ```
 
-### Về bước tải bộ dữ liệu
+Trình duyệt tự mở <http://localhost:8501>. Giữ nguyên cửa sổ Terminal trong lúc dùng; bấm `Ctrl + C` để tắt.
 
-`load_snapshot.py` tải file `tca-vn-data.zip` (khoảng 0,5–0,6 GB) từ mục [Releases](https://github.com/waazei/pretrade-tca/releases) của dự án, kiểm tra tính toàn vẹn rồi đặt vào `storage/market.db`. Quá trình mất vài phút tùy tốc độ mạng. Khi xong, màn hình in ra số phiên và số dòng của từng bảng.
-
-Nếu mạng chặn việc tải tự động, bạn có thể tải `tca-vn-data.zip` thủ công từ trang Releases bằng trình duyệt, rồi chỉ đường dẫn tới file đó:
+#### Những lần sau
 
 ```bash
-python scripts/load_snapshot.py ~/Downloads/tca-vn-data.zip
+cd ~/pretrade-tca                 # hoặc ~/Downloads/pretrade-tca-main
+source .venv/bin/activate
+streamlit run src/app/streamlit_app.py
+```
+
+### Về bước tải bộ dữ liệu
+
+`load_snapshot.py` tải file `tca-vn-data.zip` (khoảng 0,5 GB) từ mục [Releases](https://github.com/waazei/pretrade-tca/releases) của dự án, kiểm tra tính toàn vẹn (mã SHA-256 và số dòng từng bảng) rồi đặt vào `storage/market.db`.
+
+Nếu mạng chặn việc tải tự động, tải `tca-vn-data.zip` thủ công từ trang Releases bằng trình duyệt (mục *Assets*), **không giải nén**, rồi chỉ đường dẫn tới file đó:
+
+```powershell
+python scripts\load_snapshot.py $HOME\Downloads\tca-vn-data.zip      # Windows
+```
+
+```bash
+python scripts/load_snapshot.py ~/Downloads/tca-vn-data.zip          # macOS
 ```
 
 ## Sử dụng
 
-Sau lệnh `streamlit run`, trình duyệt tự mở tại [http://localhost:8501](http://localhost:8501). Bấm `Ctrl + C` trong terminal khi muốn tắt.
+Sau lệnh `streamlit run`, trình duyệt mở trang [http://localhost:8501](http://localhost:8501). Bấm `Ctrl + C` trong cửa sổ dòng lệnh khi muốn tắt.
+
+### Phân tích một lệnh trong 5 bước
+
+Mọi thao tác nằm ở ô **Phiếu lệnh giả định** bên trái.
+
+1. **Chọn chiều lệnh:** bấm **Mua** hoặc **Bán**.
+2. **Chọn mã cổ phiếu:** bấm vào ô *Mã cổ phiếu*, gõ vài chữ cái để lọc (ví dụ `FPT`) rồi chọn mã.
+3. **Nhập giá trị lệnh** bằng tỷ đồng (ví dụ `20` nghĩa là 20 tỷ đồng), hoặc dùng nút `−` `+`.
+4. **Chọn mục tiêu thực hiện:**
+   - *Cân bằng* (mặc định): hệ thống tự chọn tốc độ mua/bán cân bằng giữa chi phí đẩy giá và rủi ro giá chạy trong lúc chờ.
+   - *Cần xong nhanh*: mua/bán gắt hơn để xong sớm, chấp nhận chi phí cao hơn.
+   - *Tự chọn %*: tự đặt tối đa bao nhiêu % khối lượng thị trường mỗi 15 phút bằng thanh trượt.
+
+   Muốn tự đặt giờ bắt đầu, giờ kết thúc và số phiên thì bật *Tự chọn khung thời gian*. Nếu để tắt, hệ thống tính từ bây giờ tới hết phiên và tự kéo sang phiên sau nếu không kịp.
+5. **Bấm nút Phân tích.** Kết quả trên trang chỉ thay đổi sau khi bấm nút này. Trong lúc bạn đang chỉnh thông số, phiếu lệnh hiện dòng nhắc màu vàng *"Thông số đã thay đổi"*.
+
+**Đọc kết quả:**
+
+- **Ô Chi phí ước tính (giữa):** con số lớn là tổng chi phí ẩn theo bps (1 bps = 0,01% giá trị lệnh), dòng dưới quy ra đồng. Thanh màu chia chi phí thành *nửa spread* và *tác động thị trường*. Bốn ô nhỏ cho biết lệnh bằng bao nhiêu % khối lượng ngày, quy mô lệnh (nhỏ/vừa/lớn/rất lớn), khung giờ gợi ý và số cổ phiếu cần khớp. Khung chữ cuối ô tóm tắt nên thực hiện thế nào.
+- **Ô Sổ lệnh (phải):** 3 mức giá mua/bán tốt nhất và kết quả nếu khớp toàn bộ lệnh ngay lập tức (khớp được bao nhiêu %, giá bình quân, còn thiếu bao nhiêu cổ phiếu). Nếu "Còn thiếu" lớn hơn 0 thì sổ lệnh không đủ cho cả lệnh, nên chia lệnh theo lịch.
+- **Thẻ Lịch chia lệnh (dưới):** số cổ phiếu nên đặt trong từng khung 15 phút. Cột xanh là lịch VWAP, cột xám là lịch POV; tầng dưới của biểu đồ cho biết mỗi lịch chiếm bao nhiêu % khối lượng thị trường so với giới hạn.
+- Nút **Tính lại** cuối ô chi phí tính lại theo giá mới nhất mà không cần đổi thông số.
 
 ### Màn hình chính
 
@@ -232,13 +378,39 @@ Sau lệnh `streamlit run`, trình duyệt tự mở tại [http://localhost:850
 |---|---|
 | **Lịch chia lệnh** | Xem khối lượng nên đặt trong từng khung 15 phút theo VWAP và POV, từ thời điểm phân tích tới hết cửa sổ, có thể trải trên nhiều phiên. Tầng dưới của biểu đồ cho biết mỗi lịch chiếm bao nhiêu % khối lượng thị trường so với trần tham gia. |
 | **Thanh khoản trong ngày** | Tìm khung giờ spread hẹp nhất trên bản đồ nhiệt theo phiên. |
-| **So sánh N mã** | Xếp hạng chi phí giao dịch cùng một giá trị trên toàn rổ. |
+| **So sánh 124 mã** | Xếp hạng chi phí giao dịch cùng một giá trị trên toàn rổ. |
 | **Kiểm chứng** | Xem sai số mô hình spread và kết quả mô phỏng rải lệnh so với dồn lệnh. |
 | **Phương pháp** | Công thức, giả định và giới hạn của các con số trên màn hình, kèm biểu đồ đánh đổi tác động – rủi ro để chọn tỷ lệ tham gia cho lệnh đang xem. |
 
 ### Ví dụ
 
-Muốn biết mua 20 tỷ đồng một mã vốn hóa trung bình tốn bao nhiêu: chọn **Mua**, chọn mã, nhập `20` vào ô *Giá trị lệnh (tỷ đồng)*, để mục tiêu *Cân bằng* rồi bấm **Phân tích**. Cột giữa cho biết chi phí ước tính và lệnh này bằng bao nhiêu phần trăm khối lượng giao dịch bình quân ngày. Mở thẻ **Lịch chia lệnh** để xem cách rải lệnh theo từng khung giờ, rồi sang **So sánh N mã** để xem cùng 20 tỷ đó thì mã nào trong rổ rẻ hơn.
+Muốn biết mua 20 tỷ đồng một mã vốn hóa trung bình tốn bao nhiêu: chọn **Mua**, chọn mã, nhập `20` vào ô *Giá trị lệnh (tỷ đồng)*, để mục tiêu *Cân bằng* rồi bấm **Phân tích**. Cột giữa cho biết chi phí ước tính và lệnh này bằng bao nhiêu phần trăm khối lượng giao dịch bình quân ngày. Mở thẻ **Lịch chia lệnh** để xem cách rải lệnh theo từng khung giờ, rồi sang **So sánh 124 mã** để xem cùng 20 tỷ đó thì mã nào trong rổ rẻ hơn.
+
+### Giải thích thuật ngữ
+
+| Thuật ngữ | Nghĩa |
+|---|---|
+| **bps** (điểm cơ bản) | 1 bps = 0,01%. Chi phí 25 bps cho lệnh 20 tỷ đồng là 0,25% × 20 tỷ = 50 triệu đồng. |
+| **Spread** | Chênh lệch giữa giá bán thấp nhất và giá mua cao nhất đang chờ khớp. Mua ngay bằng lệnh thị trường thì mất khoảng **nửa spread** so với giá giữa. |
+| **Tác động thị trường** | Phần giá bị đẩy đi do chính lệnh lớn của bạn (mua nhiều làm giá tăng, bán nhiều làm giá giảm). Lệnh càng lớn so với thanh khoản thì tác động càng lớn. |
+| **KL bình quân (ADV)** | Khối lượng khớp bình quân một phiên trong 20 phiên gần nhất. |
+| **Lệnh / KL ngày (Q/ADV)** | Lệnh của bạn bằng bao nhiêu % khối lượng một phiên bình thường; dùng để xếp quy mô lệnh (dưới 1% nhỏ, 1–5% vừa, 5–20% lớn, trên 20% rất lớn). |
+| **VWAP** | Giá bình quân theo khối lượng của cả phiên. Lịch VWAP chia lệnh theo nhịp khớp lệnh thường thấy để giá khớp của bạn sát giá này. |
+| **POV** (Percentage of Volume) | Mỗi khung 15 phút chỉ mua/bán tối đa một tỷ lệ cố định của khối lượng thị trường cho tới khi đủ lệnh. |
+| **Tỷ lệ tham gia** | Lệnh của bạn chiếm bao nhiêu % khối lượng thị trường trong một khung thời gian. |
+| **Sổ lệnh** | Các mức giá mua/bán tốt nhất đang chờ khớp và khối lượng ở mỗi mức (HOSE công bố 3 mức). |
+| **ATO / ATC** | Phiên khớp lệnh định kỳ mở cửa (09:00–09:15, sàn HOSE) và đóng cửa (14:30–14:45). |
+| ***k*** | Hệ số trong công thức tác động thị trường; mặc định 0,6 theo tài liệu. |
+
+### Ý nghĩa các nhãn trạng thái
+
+| Nhãn | Ý nghĩa |
+|---|---|
+| **Realtime HH:MM:SS** (cạnh mã cổ phiếu) | Đang trong phiên và có kết nối SSI; giá cập nhật vài giây một lần. |
+| **Ngoài giờ giao dịch · dữ liệu tới …** | Ngoài giờ giao dịch; web dùng dữ liệu của phiên gần nhất lấy từ SSI và lập lịch cho phiên kế tiếp. |
+| **Chưa kết nối SSI · dữ liệu đã lưu tới …** | Chưa điền API key hoặc mất mạng; web dùng phiên cuối trong bộ dữ liệu đã tải và ghi rõ lý do. |
+| **Phiên dd/mm · chờ khớp lệnh liên tục** | Đầu phiên (trước khoảng 09:30), chưa đủ nến của hôm nay để so sánh. |
+| **realtime lúc … / ảnh chụp realtime gần nhất lúc … / ảnh chụp lịch sử lúc …** (tiêu đề ô sổ lệnh) | Sổ lệnh đang cập nhật / sổ lệnh cuối cùng nhận được qua kết nối realtime / sổ lệnh lấy từ bộ dữ liệu đã tải. |
 
 ### Dữ liệu realtime
 
@@ -333,7 +505,7 @@ pretrade-tca/
 │   ├── load_snapshot.py    # tải và nhập bộ dữ liệu
 │   ├── calibrate.py        # tính lại kết quả kiểm chứng
 │   └── ...                 # các script thu dữ liệu, xem docs/operations.md
-├── tests/              # 106 kiểm thử tự động
+├── tests/              # 124 kiểm thử tự động
 ├── data_sample/        # rổ mã đã chốt và mẫu dữ liệu
 ├── docs/               # kiến trúc, dữ liệu, phương pháp, vận hành
 ├── report/             # bằng chứng kiểm chứng (evidence/), tạo bởi scripts/calibrate.py
@@ -378,6 +550,26 @@ pytest -q
 Kết quả mong đợi: `124 passed`. Bộ kiểm thử bao phủ các hàm tài chính (spread, ước lượng spread, ăn sổ lệnh, tác động, hồ sơ khối lượng, lịch, mô phỏng), quy tắc làm sạch và lưu trữ dữ liệu, việc đóng gói và kiểm chứng bộ dữ liệu, các cơ chế an toàn của bộ thu (dừng đúng giờ, giữ dữ liệu khi ghi DB lỗi, dừng gọn khi luồng realtime hỏng), cùng chế độ realtime (không dùng nến sau thời điểm phân tích, chỉ dùng lịch sử trước phiên, co tỷ số đầu phiên, lịch nhiều phiên), tỷ lệ tham gia tối ưu (nghiệm đóng trùng cực tiểu tìm bằng lưới) và nguồn realtime (giữ bản mới nhất mỗi mã, giới hạn 5 mã, tự kết nối lại, giữ ảnh chụp sổ lệnh qua lần khởi động lại). Bộ kiểm thử dùng dữ liệu tổng hợp, không gọi mạng và không cần tải bộ dữ liệu.
 
 ## Xử lý sự cố
+
+Bấm vào dòng mô tả lỗi để xem cách khắc phục.
+
+<details>
+<summary><b><code>py</code>, <code>git</code> hoặc <code>winget</code> "is not recognized" trên Windows</b></summary>
+
+Windows chưa nhận chương trình vừa cài. Đóng hẳn PowerShell, mở lại rồi thử lại. Nếu vẫn lỗi với `py`, cài lại Python từ python.org và nhớ đánh dấu ô **"Add python.exe to PATH"**. Nếu lỗi với `git`, dùng cách B (tải ZIP) ở bước 3.
+</details>
+
+<details>
+<summary><b><code>streamlit</code> "is not recognized" hoặc <code>command not found: streamlit</code></b></summary>
+
+Môi trường ảo chưa được kích hoạt, hoặc bạn đang đứng sai thư mục. Vào thư mục dự án, chạy lại lệnh kích hoạt (`.\.venv\Scripts\Activate.ps1` trên Windows, `source .venv/bin/activate` trên macOS), kiểm tra đầu dòng có `(.venv)` rồi chạy lại. Nếu vẫn lỗi, chạy lại `pip install -r requirements.txt`.
+</details>
+
+<details>
+<summary><b><code>No such file or directory</code> / <code>can't open file ... requirements.txt</code> hoặc <code>scripts\load_snapshot.py</code></b></summary>
+
+Bạn chưa đứng trong thư mục dự án. Dùng lệnh `cd` như ở bước 3 để vào thư mục có file `README.md` (với bản tải ZIP, thư mục tên `pretrade-tca-main`), rồi chạy lại.
+</details>
 
 <details>
 <summary><b>Windows mở Microsoft Store khi gõ <code>python</code></b></summary>
