@@ -152,6 +152,15 @@ cd pretrade-tca
 cd $HOME\Documents\pretrade-tca-main
 ```
 
+> [!WARNING]
+> **Extract All** của Windows thường tạo **hai thư mục lồng nhau cùng tên**: `pretrade-tca-main\pretrade-tca-main\`. Code nằm ở thư mục **bên trong**. Gõ `dir`: nếu chỉ thấy một thư mục `pretrade-tca-main` (không thấy `README.md`, `requirements.txt`) thì vào tiếp một cấp:
+>
+> ```powershell
+> cd pretrade-tca-main
+> ```
+>
+> Nếu bỏ qua bước này, lệnh cài đặt ở bước 4 sẽ báo `ERROR: Could not open requirements file: [Errno 2] No such file or directory: 'requirements.txt'`.
+
 > [!TIP]
 > Nếu giải nén ra chỗ khác, gõ `cd ` (có một dấu cách), kéo thả thư mục dự án từ File Explorer vào cửa sổ PowerShell để tự điền đường dẫn, rồi Enter. Thư mục đúng là thư mục có file `README.md` và `requirements.txt` ở ngay bên trong.
 
@@ -566,9 +575,19 @@ Môi trường ảo chưa được kích hoạt, hoặc bạn đang đứng sai 
 </details>
 
 <details>
-<summary><b><code>No such file or directory</code> / <code>can't open file ... requirements.txt</code> hoặc <code>scripts\load_snapshot.py</code></b></summary>
+<summary><b><code>Could not open requirements file</code> / <code>No such file or directory</code> / <code>can't open file ... requirements.txt</code> hoặc <code>scripts\load_snapshot.py</code></b></summary>
 
-Bạn chưa đứng trong thư mục dự án. Dùng lệnh `cd` như ở bước 3 để vào thư mục có file `README.md` (với bản tải ZIP, thư mục tên `pretrade-tca-main`), rồi chạy lại.
+Bạn chưa đứng trong thư mục dự án. Gõ `dir` (macOS: `ls`) để xem thư mục hiện tại có `README.md` và `requirements.txt` hay không.
+
+- **Tải bằng ZIP trên Windows:** *Extract All* thường tạo hai thư mục lồng nhau `pretrade-tca-main\pretrade-tca-main\`. Nếu `dir` chỉ thấy một thư mục `pretrade-tca-main`, chạy `cd pretrade-tca-main` để vào thư mục bên trong. Ví dụ nếu giải nén trong *Downloads*:
+
+  ```powershell
+  cd $HOME\Downloads\pretrade-tca-main\pretrade-tca-main
+  ```
+
+- **Các trường hợp khác:** dùng lệnh `cd` như ở bước 3 để vào thư mục có file `README.md`, rồi chạy lại.
+
+Dòng nhắc lệnh đúng kết thúc bằng `\pretrade-tca>` hoặc `\pretrade-tca-main>`, và `dir` phải thấy các thư mục `src`, `scripts`, `docs`.
 </details>
 
 <details>
